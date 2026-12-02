@@ -140,3 +140,13 @@ export function restoreNote(id: string): CompanyNote | null {
   getDb().prepare('UPDATE company_notes SET archived = 0, archived_at = NULL WHERE id = ?').run(id);
   return getNote(id)!;
 }
+
+/**
+ * Active (not archived) notes written in a time window, oldest first —
+ * what the monthly review digest reads (server/services/reviewDigest.ts).
+ */
+export function notesCreatedBetween(fromIso: string, toIso: string): CompanyNote[] {
+  return (getDb().prepare(
+    'SELECT * FROM company_notes WHERE archived = 0 AND created_at >= ? AND created_at < ? ORDER BY created_at, id',
+  ).all(fromIso, toIso) as unknown as NoteRow[]).map(rowToNote);
+}

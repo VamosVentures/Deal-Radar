@@ -26,6 +26,7 @@ import { emailIntakeRouter } from './routes/emailIntake';
 import { notesRouter } from './routes/notes';
 import { authRouter } from './routes/auth';
 import { overviewRouter } from './routes/overview';
+import { reviewDigestRouter } from './routes/reviewDigest';
 
 /**
  * App factory: middleware, per-domain routers (server/routes/), and
@@ -178,6 +179,7 @@ export function createApp() {
   app.use('/api', emailIntakeRouter);
   app.use('/api', notesRouter);
   app.use('/api', overviewRouter);
+  app.use('/api', reviewDigestRouter);
   // These three are entirely administrator-only end to end (every
   // route requires a session — see requireAdmin in each file), so
   // they're mounted at their OWN path prefix rather than the shared

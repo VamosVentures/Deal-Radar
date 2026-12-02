@@ -5,7 +5,9 @@ import {
   buildContactProperties,
   buildDealProperties,
   buildSyncNoteBody,
+  type DealDecisionQuery,
   type DuplicateCheckInput,
+  type HubSpotDealDecision,
   type HubSpotService,
   type HubSpotSearchHit,
 } from '../../services/hubspot';
@@ -201,5 +203,18 @@ export class MockHubSpot implements HubSpotService {
       detail: 'Test fixture: simulated HubSpot note',
     });
     return { noteId: note.id, demo: true };
+  }
+
+  /** Decisions the test wants the digest to see; the real portal is never touched. */
+  dealDecisions: HubSpotDealDecision[] = [];
+  /** The last query the digest sent, for assertions. */
+  lastDealDecisionQuery: DealDecisionQuery | null = null;
+
+  async listDealDecisions(q: DealDecisionQuery): Promise<HubSpotDealDecision[]> {
+    this.lastDealDecisionQuery = q;
+    return this.dealDecisions
+      .filter((d) => d.decidedAt >= q.from && d.decidedAt < q.to)
+      .sort((a, b) => b.decidedAt.localeCompare(a.decidedAt))
+      .slice(0, q.limit);
   }
 }

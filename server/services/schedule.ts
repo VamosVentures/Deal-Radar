@@ -1,3 +1,4 @@
+import { maybeRunScheduledDigest } from './reviewDigest';
 import { z } from 'zod';
 import { schedulerEnabled } from '../env';
 import { store } from '../lib/store';
@@ -303,6 +304,13 @@ export async function tickScheduler(now = Date.now()): Promise<number> {
       // waiting a full cadence — and lastError says why meanwhile.
       recordAttempt(job.id, runs.length > 0 ? new Date(now).toISOString() : job.lastRunAt, errors);
       if (runs.length > 0) ran += 1;
+    }
+    // The monthly review digest (step 2 of learning from reviews). Its own
+    // failure is recorded on the digest and never stops sourcing jobs.
+    try {
+      await maybeRunScheduledDigest(new Date(now));
+    } catch (e) {
+      audit({ provider: 'system', mode: 'local', action: 'review-digest', subject: 'scheduled', outcome: 'error', detail: (e as Error).message.slice(0, 300) });
     }
   } finally {
     running = false;

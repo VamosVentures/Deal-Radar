@@ -121,7 +121,7 @@ const REQUIRED_COMPONENT_LABELS: Record<string, string> = {
 
 const DAY = 86_400_000;
 
-const STAGE_POINTS: Record<Company['stage'], number> = {
+export const STAGE_POINTS: Record<Company['stage'], number> = {
   'Seed': 15,
   'Pre-seed': 12,
   // v4.2: the team moves Series A companies forward about as often as

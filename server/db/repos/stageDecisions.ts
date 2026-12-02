@@ -48,3 +48,14 @@ export function stageDecisionsFor(companyId: string): StageDecision[] {
     passNotes: r.pass_notes, decidedBy: r.decided_by, decidedAt: r.decided_at,
   }));
 }
+
+/** Every decision made in a time window, oldest first — what the monthly review digest reads. */
+export function stageDecisionsBetween(fromIso: string, toIso: string): StageDecision[] {
+  return (getDb().prepare(`SELECT company_id, hubspot_stage, pass_reason, pass_notes, decided_by, decided_at
+    FROM company_stage_decisions WHERE decided_at >= ? AND decided_at < ? ORDER BY decided_at, id`).all(fromIso, toIso) as {
+    company_id: string; hubspot_stage: string; pass_reason: string | null; pass_notes: string | null; decided_by: string | null; decided_at: string;
+  }[]).map((r) => ({
+    companyId: r.company_id, hubspotStage: r.hubspot_stage, passReasons: splitPassRevisitReasons(r.pass_reason),
+    passNotes: r.pass_notes, decidedBy: r.decided_by, decidedAt: r.decided_at,
+  }));
+}

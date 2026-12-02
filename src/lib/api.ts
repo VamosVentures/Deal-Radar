@@ -1,3 +1,4 @@
+import type { DigestPreview, DigestProposal, ProposalStatus, ReviewDigest } from '../../shared/reviewDigest';
 import type { TractionState } from '../../shared/traction';
 
 /**
@@ -312,6 +313,15 @@ const liveApi = {
       call<FitExplanation>('/api/ai/explain-fit', { method: 'POST', body: JSON.stringify(context) }),
     comparePortfolio: (company: FitExplainContext) =>
       call<PortfolioComparison>('/api/ai/compare-portfolio', { method: 'POST', body: JSON.stringify({ company }) }),
+  },
+
+  /** Monthly Claude digest of the team's review decisions (Settings → Learning from reviews). */
+  reviewDigest: {
+    list: () => call<{ digests: ReviewDigest[]; approved: DigestProposal[]; schedule: { active: boolean; label: string } }>('/api/review-digest'),
+    preview: () => call<DigestPreview>('/api/review-digest/preview', { method: 'POST', body: '{}' }),
+    run: () => call<{ digest: ReviewDigest }>('/api/review-digest/run', { method: 'POST', body: '{}', idempotent: true }),
+    decide: (id: number, status: ProposalStatus, note?: string) =>
+      call<{ proposal: DigestProposal }>(`/api/review-digest/proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ status, note }) }),
   },
 
   refresh: {

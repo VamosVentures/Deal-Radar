@@ -15,6 +15,7 @@ import { BackupPanel } from '../components/BackupPanel';
 import { EmailIntakePanel } from '../components/EmailIntakePanel';
 import { EmailIntakeQueue } from '../components/EmailIntakeQueue';
 import { FileImportPanel } from '../components/FileImportPanel';
+import { ReviewDigestPanel } from '../components/ReviewDigestPanel';
 import { useIntegrations } from '../store/integrations';
 import { api, type AuthStatus } from '../lib/api';
 
@@ -124,6 +125,8 @@ export function DataSources() {
           <ConnectorPanel />
 
           <SchedulePanel />
+
+          <ReviewDigestPanel />
 
           <SourceHealthPanel />
           <SourceAnalyticsPanel />
