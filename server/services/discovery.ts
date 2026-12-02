@@ -4,7 +4,7 @@ import { audit } from '../lib/guard';
 import {
   discoveryCandidateSchema, discoveryRequestSchema, discoveryRunSchema,
   RESTRICTED_SOURCES,
-  type DiscoveryCandidate, type DiscoveryQuery, type DiscoveryRun,
+  type DiscoveryCandidate, type DiscoveryQuery, type DiscoveryRun, type DiscoverySourceId,
 } from '../../shared/discovery';
 import { importedCompanySchema, PLACEHOLDER_FOUNDED_YEAR, type ImportedCompany } from './imports';
 import { runSource, type RawCandidate } from './sources';
@@ -259,43 +259,31 @@ export async function runDiscovery(rawReq: unknown, initiatedBy: string, runType
     const priorAll = existingCandidates();
     const pendingPrior = priorAll.filter((c) => c.status === 'pending');
 
-    for (const sourceId of q.sources) {
-      if (store.raw.discoveryCancelRequested) { cancelled = true; break; }
-      if (discovered >= q.maxResults) {
-        sourceResults.push({ sourceId, mode: 'skipped', found: 0, detail: 'Result budget reached before this source ran.' });
-        continue;
-      }
-      let result;
-      try {
-        result = await runSource(sourceId, q, q.maxApiCalls - apiCalls);
-      } catch (e) {
-        errors.push(`${sourceId}: ${(e as Error).message}`);
-        sourceResults.push({ sourceId, mode: 'failed', found: 0, detail: (e as Error).message });
-        continue; // partial failure never loses other sources' work
-      }
-      apiCalls += result.apiCalls;
-      let found = 0;
-      for (const raw of result.candidates) {
-        if (discovered >= q.maxResults) break;
-        const parsed = discoveryCandidateSchema.safeParse(normalizeCandidate(raw, runId, sourceId, result.mode !== 'live', nextCandidateId));
+    /**
+     * Consider one raw candidate; true when it was kept. (Factored out of
+     * the source loop on 2026-12-01 so the top-up pass below can run the
+     * exact same checks.)
+     */
+    const consider = (raw: Parameters<typeof normalizeCandidate>[0], sourceId: DiscoverySourceId, simulated: boolean): boolean => {
+        const parsed = discoveryCandidateSchema.safeParse(normalizeCandidate(raw, runId, sourceId, simulated, nextCandidateId));
         if (!parsed.success) {
           rejectedByValidation += 1;
-          continue;
+          return false;
         }
         let cand = parsed.data;
-        if (!matchesQuery(cand, q)) continue;
+        if (!matchesQuery(cand, q)) return false;
         // A reviewer deleted this company on purpose (removed_companies) — never re-surface it.
         if (findRemovedCompany({ name: cand.companyName, website: cand.website, sourceId: cand.sourceId, externalId: cand.externalId })) {
           skippedRemoved += 1;
-          continue;
+          return false;
         }
-        if (!passesEvidenceRecency(cand, q)) { filteredByPolicy += 1; continue; }
+        if (!passesEvidenceRecency(cand, q)) { filteredByPolicy += 1; return false; }
         cand = { ...cand, ...detectDuplicate(cand) };
         if (cand.duplicateStatus !== 'none') duplicatesIdentified += 1;
-        if (!passesStaleOnlyFilter(cand, q)) { filteredByPolicy += 1; continue; }
+        if (!passesStaleOnlyFilter(cand, q)) { filteredByPolicy += 1; return false; }
         if (cand.duplicateStatus === 'exact' && q.mode === 'new-only') {
           duplicatesSkipped += 1;
-          continue; // still counted; humans can rerun in 'all' mode to see them
+          return false; // still counted; humans can rerun in 'all' mode to see them
         }
 
         // ── Two-stage funnel ─────────────────────────────────────
@@ -324,17 +312,17 @@ export async function runDiscovery(rawReq: unknown, initiatedBy: string, runType
         };
         if (q.enforceThesisFilter && !eligibility.eligible) {
           filteredByThesis += 1;
-          continue;
+          return false;
         }
         if (q.minQualityPriority !== null && quality.priority < q.minQualityPriority) {
           filteredByQuality += 1;
-          continue;
+          return false;
         }
         // Enrichment: the same company surfaced by another source in THIS
         // run gains evidence + missing fields instead of a duplicate row.
         if (mergeIntoRun(accepted, cand)) {
           enrichedInRun += 1;
-          continue;
+          return false;
         }
         // Same idea, but against a still-pending candidate from an
         // EARLIER run: without this, a 'likely' duplicate (fuzzy name or
@@ -344,14 +332,57 @@ export async function runDiscovery(rawReq: unknown, initiatedBy: string, runType
         // new information to the one row a human still needs to decide.
         if (mergeIntoRun(pendingPrior, cand)) {
           mergedIntoPending += 1;
-          continue;
+          return false;
         }
         accepted.push(cand);
         discovered += 1;
-        found += 1;
+        return true;
+    };
+
+    /**
+     * Fair share of the run's result slots (2026-12-01). Since every
+     * search term runs, YC alone can return 40–60 companies; taken in
+     * order, it filled the whole run and the sources after it (GitHub,
+     * funding news) ran for nothing. Each source now gets an even share
+     * of the slots still open, and slots a source cannot fill go back to
+     * sources that had more, in source order, in the top-up pass below.
+     */
+    const leftovers: { sourceId: DiscoverySourceId; rest: Awaited<ReturnType<typeof runSource>>["candidates"]; simulated: boolean; resultIndex: number }[] = [];
+    for (const [i, sourceId] of q.sources.entries()) {
+      if (store.raw.discoveryCancelRequested) { cancelled = true; break; }
+      if (discovered >= q.maxResults) {
+        sourceResults.push({ sourceId, mode: 'skipped', found: 0, detail: 'Result budget reached before this source ran.' });
+        continue;
+      }
+      let result;
+      try {
+        result = await runSource(sourceId, q, q.maxApiCalls - apiCalls);
+      } catch (e) {
+        errors.push(`${sourceId}: ${(e as Error).message}`);
+        sourceResults.push({ sourceId, mode: 'failed', found: 0, detail: (e as Error).message });
+        continue; // partial failure never loses other sources' work
+      }
+      apiCalls += result.apiCalls;
+      const share = Math.ceil((q.maxResults - discovered) / (q.sources.length - i));
+      let found = 0;
+      let k = 0;
+      for (; k < result.candidates.length; k++) {
+        if (discovered >= q.maxResults || found >= share) break;
+        if (consider(result.candidates[k], sourceId, result.mode !== 'live')) found += 1;
+      }
+      if (k < result.candidates.length) {
+        leftovers.push({ sourceId, rest: result.candidates.slice(k), simulated: result.mode !== 'live', resultIndex: sourceResults.length });
       }
       sourceResults.push({ sourceId, mode: result.mode, found, detail: result.detail, ...(result.failureKind ? { failureKind: result.failureKind } : {}) });
       if (result.mode === 'failed') errors.push(`${sourceId}: ${result.detail}`);
+    }
+    // Top-up: open slots go back to sources that had more than their share.
+    for (const l of leftovers) {
+      if (cancelled) break;
+      for (const raw of l.rest) {
+        if (discovered >= q.maxResults) break;
+        if (consider(raw, l.sourceId, l.simulated)) sourceResults[l.resultIndex].found += 1;
+      }
     }
     // Preview runs persist NOTHING. Everything above this line is reads
     // and network calls against public sources; everything below is the

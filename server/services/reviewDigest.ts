@@ -11,7 +11,7 @@ import { activeModel, AiRefusedError, budgetStatus, getAiSettings } from './aiBu
 import { callBudgetedModel, estimateTokens } from './aiClient';
 import { fenceNonce, fenceUntrusted, parseModelJson, sanitizeUntrustedContent } from './aiGuard';
 import { hubspotServiceIfAvailable, type HubSpotDealDecision } from './hubspot';
-import { strategyCoverage, queryTermsFor } from '../sourcing/verticalQueries';
+import { strategyCoverage, queryTermsFor, TERM_DRIVEN_SOURCES } from '../sourcing/verticalQueries';
 import { scoreCompany, STAGE_POINTS } from '../../src/lib/scoring';
 import { PREFERRED_STATES, verticalById } from '../../src/data/taxonomy';
 import { EXCLUDED_SECTORS } from '../../shared/excludedSectors';
@@ -180,7 +180,7 @@ function currentSettingsText(): string {
   const terms = strategyCoverage().map(({ vertical, sources }) => {
     let name: string = vertical;
     try { name = verticalById(vertical).name; } catch { /* keep the id */ }
-    return `  ${name}: ${sources.map((s) => `${s} [${queryTermsFor(vertical, s).join('; ')}]`).join(' | ')}`;
+    return `  ${name}: ${sources.filter((s) => TERM_DRIVEN_SOURCES.includes(s)).map((s) => `${s} [${queryTermsFor(vertical, s).join('; ')}]`).join(' | ')}`;
   }).join('\n');
   const stages = Object.entries(STAGE_POINTS).map(([k, v]) => `${k} ${v}`).join(', ');
   return [
@@ -190,7 +190,7 @@ function currentSettingsText(): string {
     `- Geography (of 10): preferred states ${PREFERRED_STATES.join(', ')} = 10; other US states and LatAm = 4; Delaware-only = 0; non-US outside LatAm = 0 and flagged.`,
     '- Founder & team (of 10): 2–5 founders 4; one founder 1 (0 only when stated solo); prior founding experience 4; relevant background 2.',
     `- Excluded sectors (rejected by sourcing, flagged in the Radar): ${EXCLUDED_SECTORS.join(', ')}.`,
-    '- Automatic sourcing search terms by vertical and source:',
+    '- Automatic sourcing search terms by vertical and source (each term is searched every weekly run; news feeds are read whole and filtered by vertical, so they take no terms):',
     terms,
   ].join('\n');
 }

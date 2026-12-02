@@ -4,7 +4,9 @@ import { withRetry } from '../lib/retry';
 import { leadsToRawCandidates } from './normalize';
 import { failedResult, liveResult, skippedResult, type SourceRunResult } from './runlog';
 import type { SourceFailureKind } from './errors';
-import type { SourceAdapter } from './types';
+import type { AdapterOutcome, SourceAdapter } from './types';
+import { queryTermsFor, TERM_DRIVEN_SOURCES } from './verticalQueries';
+import { normalizeCompanyName } from '../../shared/integrations';
 
 /**
  * Failure kinds worth one immediate retry: both are plausibly transient
@@ -126,12 +128,16 @@ export async function runSource(sourceId: DiscoverySourceId, q: DiscoveryQuery, 
   // longer, and reporting only the last attempt's duration would
   // understate that.
   const startedAt = Date.now();
-  const outcome = await withRetry(
+  const runOnce = (query: DiscoveryQuery, maxApiCalls: number) => withRetry(
     () => adapter
-      .run(q, { maxApiCalls: remainingApiCalls, maxResults: q.maxResults })
+      .run(query, { maxApiCalls, maxResults: query.maxResults })
       .catch((e: Error) => ({ ok: false as const, failure: 'network' as const, apiCalls: 1, detail: e.message })),
     { maxAttempts: 3, isRetriable: (o) => !o.ok && RETRIABLE_FAILURE_KINDS.includes(o.failure) },
   );
+  const terms = termsForRun(sourceId, q);
+  const outcome = terms.length > 1
+    ? await runEachTerm(terms, q, remainingApiCalls, runOnce)
+    : await runOnce(q, remainingApiCalls);
   const durationMs = Date.now() - startedAt;
 
   if (!outcome.ok) {
@@ -149,4 +155,91 @@ export async function runSource(sourceId: DiscoverySourceId, q: DiscoveryQuery, 
     ? `${outcome.detail} ${droppedNoCompany} lead(s) without a company name were dropped, not guessed.`
     : outcome.detail;
   return liveResult(sourceId, candidates, outcome.apiCalls, detail, durationMs);
+}
+
+// ── Every term, not just the first (2026-12-01) ───────────────────
+
+/**
+ * Sources that search with a phrase. Until 2026-12-01 each searched with
+ * only the FIRST term of its list, every run — so a vertical sent YC the
+ * same phrase every Sunday, and edits to any other term (including the
+ * review-learning changes) never reached sourcing. They now search with
+ * every term, within the run's request budget.
+ */
+/** Failures a different term cannot fix — stop instead of repeating them. */
+const SAME_FOR_EVERY_TERM: SourceFailureKind[] = ['rate-limited', 'missing-credentials', 'not-configured'];
+
+export function termsForRun(sourceId: DiscoverySourceId, q: DiscoveryQuery): string[] {
+  if (!TERM_DRIVEN_SOURCES.includes(sourceId)) return [];
+  const list = q.terms.length > 0 ? q.terms : queryTermsFor(q.vertical, sourceId);
+  return [...new Set(list.map((t) => t.trim()).filter(Boolean))];
+}
+
+type Leads = Extract<AdapterOutcome, { ok: true }>['leads'];
+
+/**
+ * Run a source once per term and merge: the same company found by two
+ * terms is kept once, and results are interleaved term by term so the
+ * run's result cap draws from every term instead of filling up on the
+ * first. Each term gets an even share of the remaining request budget;
+ * a failure no other term could fix (rate limit, missing credentials)
+ * stops the loop. The source fails only when every term failed.
+ */
+export async function runEachTerm(
+  terms: string[],
+  q: DiscoveryQuery,
+  remainingApiCalls: number,
+  runOnce: (query: DiscoveryQuery, maxApiCalls: number) => Promise<AdapterOutcome>,
+): Promise<AdapterOutcome> {
+  let left = remainingApiCalls;
+  let apiCalls = 0;
+  const perTerm: { term: string; leads: Leads }[] = [];
+  const notes: string[] = [];
+  let firstFailure: Extract<AdapterOutcome, { ok: false }> | null = null;
+
+  for (let i = 0; i < terms.length && left > 0; i++) {
+    const share = Math.max(1, Math.floor(left / (terms.length - i)));
+    const o = await runOnce({ ...q, terms: [terms[i]] }, share);
+    apiCalls += o.apiCalls;
+    left -= o.apiCalls;
+    if (o.ok) {
+      perTerm.push({ term: terms[i], leads: o.leads });
+      notes.push(`"${terms[i]}": ${o.leads.length}`);
+    } else {
+      firstFailure ??= o;
+      notes.push(`"${terms[i]}": failed (${o.failure})`);
+      // A blocked source (HTTP 401/403 — SBIR and, from some networks, arXiv)
+      // refuses every term the same way; asking again only adds requests.
+      if (SAME_FOR_EVERY_TERM.includes(o.failure) || /\bHTTP 40[13]\b/.test(o.detail)) break;
+    }
+  }
+
+  if (perTerm.length === 0) {
+    return firstFailure
+      ? { ...firstFailure, apiCalls, detail: `${firstFailure.detail} [terms tried: ${notes.join('; ')}]` }
+      : { ok: false, failure: 'network', apiCalls, detail: 'No search term could run within the request budget.' };
+  }
+
+  const seen = new Set<string>();
+  const merged: Leads = [];
+  const longest = Math.max(...perTerm.map((t) => t.leads.length));
+  for (let i = 0; i < longest; i++) {
+    for (const t of perTerm) {
+      const lead = t.leads[i];
+      if (!lead) continue;
+      const key = lead.companyName ? normalizeCompanyName(lead.companyName) : `#${t.term}#${i}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(lead);
+    }
+  }
+  const total = perTerm.reduce((n, t) => n + t.leads.length, 0);
+  const dupes = total - merged.length;
+  return {
+    ok: true,
+    leads: merged,
+    apiCalls,
+    detail: `${merged.length} unique lead(s) across ${perTerm.length} of ${terms.length} search terms (${notes.join('; ')})`
+      + `${dupes > 0 ? `; ${dupes} found by more than one term, kept once` : ''}.`,
+  };
 }
