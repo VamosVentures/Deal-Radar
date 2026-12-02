@@ -16,6 +16,7 @@ import { officialSubcategory } from '../../src/data/taxonomy';
 import { isClassified } from '../../shared/enrichment';
 import { EMAIL_INTAKE_PROMPT } from '../../src/lib/emailIntakePrompt';
 import { VERTICAL_ID_VALUES } from '../../src/types';
+import { concernSummary, sanitizeClaudeConcerns, screenCandidate } from './intakeScreening';
 
 /**
  * Second intake path for messy, unstructured inbound deal-flow email text.
@@ -166,7 +167,10 @@ function fileIdentity(raw: unknown, provenance: KnownProvenance, rows: string): 
 export function toQueuedCandidate(raw: Record<string, unknown>, provenance?: KnownProvenance): Record<string, unknown> {
   // Identity is accepted only from an uploaded file, as fileIdentity shapes
   // it — never from an email extraction or a pasted reply.
-  const { quote, identity: rawIdentity, ...rest } = raw;
+  const { quote, identity: rawIdentity, fitConcerns: rawConcerns, ...rest } = raw;
+  // Claude's fit concerns are kept only when well-formed (a known kind and
+  // a real excerpt as evidence) — see server/services/intakeScreening.ts.
+  const fitConcerns = sanitizeClaudeConcerns(rawConcerns);
   const vertical = resolveProposedVertical(raw);
   const quoted = typeof quote === 'string' && quote.trim() ? quote.trim() : '';
   const rows = rowsLabel(raw);
@@ -209,6 +213,7 @@ export function toQueuedCandidate(raw: Record<string, unknown>, provenance?: Kno
     subcategory: resolveSubcategory(raw, vertical.vertical ?? vertical.suggestedVertical),
     evidence: [evidence],
     ...(identity ? { identity } : {}),
+    ...(fitConcerns.length > 0 ? { fitConcerns } : {}),
   };
 }
 
@@ -540,14 +545,20 @@ export function approveEmailIntakeCandidate(
     source: existing.source === 'file' ? 'local-csv' : 'email-intake',
     extraUnknownFields: unknownFields,
   });
-  const decided = decideCandidate(id, 'promoted', actor, { promotedCompanyId: companyId });
+  // Approving a flagged candidate is the reviewer overriding the fit
+  // screen; the audit entry records which concerns they overrode.
+  const screening = screenCandidate(existing.extracted);
+  const decided = decideCandidate(id, 'promoted', actor, {
+    promotedCompanyId: companyId,
+    note: screening.flagged ? `Approved despite fit concerns: ${concernSummary(screening)}` : null,
+  });
   if (!decided.ok) {
     // Lost a race with another reviewer between the checks above and here.
     return { ok: false, status: 409, error: decided.error ?? 'Could not record the decision.' };
   }
   audit({
     provider: 'system', mode: 'local', action: 'email-intake-approve', subject: companyId,
-    outcome: 'ok', detail: `Candidate ${id} approved by ${actor}${possibleDuplicate ? ' (flagged as a possible duplicate)' : ''}.`,
+    outcome: 'ok', detail: `Candidate ${id} approved by ${actor}${possibleDuplicate ? ' (flagged as a possible duplicate)' : ''}${screening.flagged ? ` despite fit concerns (${concernSummary(screening)})` : ''}.`,
   });
   queueAutoResearch([companyId], actor);
   return { ok: true, companyId, possibleDuplicate };
@@ -558,6 +569,8 @@ export interface ApproveReadyResult {
   possibleDuplicates: number;
   /** Pending candidates left in the queue: still missing a required field, or refused on approve. */
   notApproved: { id: number; name: string; reason: string }[];
+  /** Ready candidates the fit screen flagged as a possible poor fit — left in the queue for the reviewer. */
+  heldAsPoorFit: { id: number; name: string; reason: string }[];
 }
 
 /**
@@ -569,13 +582,20 @@ export interface ApproveReadyResult {
  * anything that isn't ready stays in the queue for the reviewer.
  */
 export function approveReadyInBatch(batchId: string, actor: string): ApproveReadyResult {
-  const result: ApproveReadyResult = { approved: 0, possibleDuplicates: 0, notApproved: [] };
+  const result: ApproveReadyResult = { approved: 0, possibleDuplicates: 0, notApproved: [], heldAsPoorFit: [] };
   const pending = listCandidates('pending').filter((c) => c.batchId === batchId).reverse(); // file order
   for (const c of pending) {
     const name = String(c.extracted.name ?? '(unnamed)');
     const blockers = approvalBlockers(c.extracted);
     if (blockers.length > 0) {
       result.notApproved.push({ id: c.id, name, reason: `missing ${blockers.join(', ')}` });
+      continue;
+    }
+    // Never bulk-approve a possible poor fit: the reviewer approves it
+    // anyway, one at a time, or discards it.
+    const screening = screenCandidate(c.extracted);
+    if (screening.flagged) {
+      result.heldAsPoorFit.push({ id: c.id, name, reason: concernSummary(screening) });
       continue;
     }
     const r = approveEmailIntakeCandidate(c.id, actor);
@@ -604,4 +624,22 @@ export function discardEmailIntakeCandidate(
     outcome: 'ok', detail: `Candidate ${id} discarded by ${actor}${note ? ` — ${note}` : ''}.`,
   });
   return { ok: true };
+}
+
+/**
+ * "Discard all flagged": discard every pending candidate in one batch that
+ * the fit screen flags as a possible poor fit, each through the same
+ * discard path as a single click, with the concerns as the decision note
+ * (kept on the candidate and in the audit log, so the team's poor-fit
+ * calls stay reviewable).
+ */
+export function discardFlaggedInBatch(batchId: string, actor: string): { discarded: number; names: string[] } {
+  const names: string[] = [];
+  for (const c of listCandidates('pending').filter((x) => x.batchId === batchId)) {
+    const screening = screenCandidate(c.extracted);
+    if (!screening.flagged) continue;
+    const r = discardEmailIntakeCandidate(c.id, actor, `Possible poor fit: ${concernSummary(screening)}`);
+    if (r.ok) names.push(String(c.extracted.name ?? '(unnamed)'));
+  }
+  return { discarded: names.length, names };
 }

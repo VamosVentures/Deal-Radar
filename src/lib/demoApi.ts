@@ -407,6 +407,7 @@ export const demoApi: Api = {
     approveCandidate: () => disabled(),
     discardCandidate: () => disabled(),
     approveReady: () => disabled(),
+    discardFlagged: () => disabled(),
   },
 
   fileImport: {

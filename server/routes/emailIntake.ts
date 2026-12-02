@@ -4,12 +4,19 @@ import { wrap } from './helpers';
 import { resolveReviewer } from '../lib/reviewer';
 import { importedCompanySchema } from '../services/imports';
 import {
-  approveEmailIntakeCandidate, approveReadyInBatch, candidateMissingFields, discardEmailIntakeCandidate, extractEmailWithAi,
-  listEmailIntakeCandidates, MAX_EMAIL_CHARS, submitEmailIntakeBatch, updateEmailIntakeCandidate,
+  approveEmailIntakeCandidate, approveReadyInBatch, candidateMissingFields, discardEmailIntakeCandidate, discardFlaggedInBatch,
+  extractEmailWithAi, listEmailIntakeCandidates, MAX_EMAIL_CHARS, submitEmailIntakeBatch, updateEmailIntakeCandidate,
 } from '../services/emailIntake';
+import type { EmailIntakeCandidate } from '../db/repos/emailIntake';
+import { screenCandidate } from '../services/intakeScreening';
 import { fileImportStatus, previewFileImport, startFileImport } from '../services/fileImport';
 
 export const emailIntakeRouter = Router();
+
+/** A candidate as the review queue sees it: what blocks approval, and the fit screen's concerns. */
+function forQueue(c: EmailIntakeCandidate) {
+  return { ...c, missingFields: candidateMissingFields(c), screening: screenCandidate(c.extracted) };
+}
 
 /**
  * An uploaded spreadsheet as the browser parsed it: raw rows of cells.
@@ -59,6 +66,15 @@ emailIntakeRouter.post('/companies/import-email/batches/:batchId/approve-ready',
   res.json(approveReadyInBatch(String(req.params.batchId), reviewer.label));
 }));
 
+emailIntakeRouter.post('/companies/import-email/batches/:batchId/discard-flagged', wrap(async (req, res) => {
+  const reviewer = resolveReviewer(req);
+  if (!reviewer) {
+    res.status(401).json({ error: 'auth_failed', message: 'Administrator sign-in required.' });
+    return;
+  }
+  res.json(discardFlaggedInBatch(String(req.params.batchId), reviewer.label));
+}));
+
 /** Every field optional for a PATCH — a reviewer edits one field at a time, not the whole candidate. */
 const candidatePatchSchema = importedCompanySchema.partial().extend({
   // A reviewer may only REMOVE identity a file stated (null) — never type
@@ -77,7 +93,7 @@ emailIntakeRouter.post('/companies/import-email/batches', wrap(async (req, res) 
   res.json({
     batchId: result.batchId,
     skipped: result.skipped,
-    candidates: result.candidates.map((c) => ({ ...c, missingFields: candidateMissingFields(c) })),
+    candidates: result.candidates.map(forQueue),
   });
 }));
 
@@ -94,13 +110,13 @@ emailIntakeRouter.post('/companies/import-email/extract', wrap(async (req, res) 
   res.json({
     batchId: result.batchId,
     skipped: result.skipped,
-    candidates: result.candidates.map((c) => ({ ...c, missingFields: candidateMissingFields(c) })),
+    candidates: result.candidates.map(forQueue),
   });
 }));
 
 emailIntakeRouter.get('/companies/import-email/candidates', wrap(async (_req, res) => {
   const candidates = listEmailIntakeCandidates();
-  res.json({ candidates: candidates.map((c) => ({ ...c, missingFields: candidateMissingFields(c) })) });
+  res.json({ candidates: candidates.map(forQueue) });
 }));
 
 emailIntakeRouter.patch('/companies/import-email/candidates/:id', wrap(async (req, res) => {

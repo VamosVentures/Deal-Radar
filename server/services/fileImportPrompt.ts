@@ -1,4 +1,4 @@
-import { VERTICAL_DEFINITIONS } from '../../src/lib/emailIntakePrompt';
+import { FIT_CONCERNS_FIELD, fitScreeningInstructions, VERTICAL_DEFINITIONS } from '../../src/lib/emailIntakePrompt';
 
 /**
  * Standing prompt for "Import with Claude" (server/services/fileImport.ts):
@@ -59,7 +59,7 @@ Respond with ONLY a JSON object, no other text, shaped exactly like this:
       "verticalReason": "one short sentence on why you chose that vertical, citing what the row says",
       "subcategory": "copied EXACTLY from the Subcategories list of the vertical you chose (see the definitions below) — the closest fit for what the company does. Never write your own category name. Omit if you omitted vertical or none of that vertical's subcategories fits",
       "stage": "one of: Pre-seed, Seed, Series A, Stealth, Unknown — only if stated (map e.g. 'pre seed', 'Seed+', 'A round' to the closest of these)",
-      "city": "string, if stated",
+      "city": "string, if stated — include the country when the row names one outside the US, e.g. 'London, United Kingdom'",
       "state": "two-letter US state abbreviation, if stated (convert e.g. 'Texas' to 'TX')",
       "website": "the company's URL, if stated",
       "foundedYear": "a number, if stated",
@@ -76,7 +76,8 @@ Respond with ONLY a JSON object, no other text, shaped exactly like this:
         "immigrantBackground": "exactly 'Immigrant' or 'First-generation immigrant' — only if a cell explicitly says so",
         "statedIn": "required whenever identity is present: the column name(s) and value(s) it came from, copied verbatim, e.g. Latino-led? = Yes"
       },
-      "quote": "a short excerpt (1-2 sentences), copied verbatim from the row's cells, that best supports why this company is worth looking at (e.g. a notes or description cell) — this becomes the sourced evidence for the record. Omit if the row has nothing beyond bare facts"
+      "quote": "a short excerpt (1-2 sentences), copied verbatim from the row's cells, that best supports why this company is worth looking at (e.g. a notes or description cell) — this becomes the sourced evidence for the record. Omit if the row has nothing beyond bare facts",
+      ${FIT_CONCERNS_FIELD}
     }
   ]
 }
@@ -87,12 +88,15 @@ below) that this company's information came from.
 Vertical definitions (use the id before the parentheses):
 ${VERTICAL_DEFINITIONS}
 
+${fitScreeningInstructions('rows')}
+
 Omit any other field above that the rows don't actually state — do not
 include it with a null, empty, or placeholder value. If these rows name no
 companies at all, respond with {"candidates": []}.
 
-Do NOT include a traction rating, score, or judgment of any kind (e.g. no
-"traction level" out of 10) — that is a deliberate analyst judgment made by
-a human reviewer afterward, never an AI inference. Reporting facts the
-rows state (like the quote above) is fine; RATING them is not your job.
+Do NOT include a traction rating, score, or any other judgment beyond
+"vertical" and "fitConcerns" (e.g. no "traction level" out of 10) — rating
+a company is a deliberate analyst judgment made by a human reviewer
+afterward, never an AI inference. Reporting facts the rows state (like the
+quote above) is fine; RATING them is not your job.
 `;

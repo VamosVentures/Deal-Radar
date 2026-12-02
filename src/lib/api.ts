@@ -31,6 +31,25 @@ export interface EmailIntakeCandidate {
   source: 'email' | 'file';
   /** The uploaded file's name, for a 'file' batch. */
   fileName: string | null;
+  /**
+   * The fit screen (server/services/intakeScreening.ts): concerns with
+   * evidence that this may not be a Vamos deal. A flagged candidate is held
+   * out of "Approve all ready". Optional: the demo build has none.
+   */
+  screening?: IntakeFitScreening;
+}
+
+export interface IntakeFitConcern {
+  code: string;
+  label: string;
+  evidence: string;
+  reason: string;
+  by: 'rules' | 'claude';
+}
+
+export interface IntakeFitScreening {
+  flagged: boolean;
+  concerns: IntakeFitConcern[];
 }
 
 /** What "Import with Claude" will do with a file, before any AI call is made. */
@@ -65,6 +84,8 @@ export interface ApproveReadyResult {
   approved: number;
   possibleDuplicates: number;
   notApproved: { id: number; name: string; reason: string }[];
+  /** Ready, but flagged as a possible poor fit — left in the queue. */
+  heldAsPoorFit: { id: number; name: string; reason: string }[];
 }
 
 /** One spreadsheet's rows as the browser parsed them (strings, numbers, booleans, blanks). */
@@ -586,6 +607,12 @@ const liveApi = {
     /** Approve every pending candidate in one batch that has nothing blocking it. */
     approveReady: (batchId: string) =>
       call<ApproveReadyResult>(`/api/companies/import-email/batches/${encodeURIComponent(batchId)}/approve-ready`, {
+        method: 'POST',
+        body: '{}',
+      }),
+    /** Discard every pending candidate in one batch that the fit screen flags. */
+    discardFlagged: (batchId: string) =>
+      call<{ discarded: number; names: string[] }>(`/api/companies/import-email/batches/${encodeURIComponent(batchId)}/discard-flagged`, {
         method: 'POST',
         body: '{}',
       }),
