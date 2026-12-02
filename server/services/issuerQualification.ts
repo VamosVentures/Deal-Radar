@@ -150,6 +150,8 @@ export interface WebsiteCheck {
 export async function verifyWebsite(
   rawUrl: string | null | undefined,
   companyName: string,
+  /** noCache: the company status check must see the site as it is now, not a cached copy. */
+  opts: { noCache?: boolean } = {},
 ): Promise<WebsiteCheck> {
   const miss = (level: WebsiteEvidenceLevel, url: string | null, detail: string): WebsiteCheck =>
     ({ verified: false, url, level, signals: [], parked: false, thin: false, detail });
@@ -160,7 +162,7 @@ export async function verifyWebsite(
   if (!(await isSafeExternalUrlResolved(url))) {
     return miss('unreachable', url, 'Website failed the SSRF safety check and was not fetched.');
   }
-  const res = await politeFetch(url, { headers: { 'User-Agent': SEC_UA } });
+  const res = await politeFetch(url, { headers: { 'User-Agent': SEC_UA }, noCache: opts.noCache });
   if (!res.ok) {
     return miss('unreachable', url, `Website did not respond (${res.failure ?? res.status}).`);
   }

@@ -1,4 +1,12 @@
 import type { DigestPreview, DigestProposal, ProposalStatus, ReviewDigest } from '../../shared/reviewDigest';
+
+/** GET /api/admin/company-status-check */
+export interface CompanyStatusView {
+  last: { startedAt: string; finishedAt: string | null; actor: string; checked: number; excluded: { id: string; name: string; reason: string }[]; restored: { id: string; name: string }[]; websiteFailing: number; errors: number } | null;
+  running: CompanyStatusView['last'];
+  excluded: { id: string; name: string; reason: string; at: string }[];
+  websiteDeadAfterDays: number;
+}
 import type { TractionState } from '../../shared/traction';
 
 /**
@@ -322,6 +330,13 @@ const liveApi = {
     run: () => call<{ digest: ReviewDigest }>('/api/review-digest/run', { method: 'POST', body: '{}', idempotent: true }),
     decide: (id: number, status: ProposalStatus, note?: string) =>
       call<{ proposal: DigestProposal }>(`/api/review-digest/proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ status, note }) }),
+  },
+
+  /** Acquired / dead company check (Settings). */
+  companyStatus: {
+    get: () => call<CompanyStatusView>('/api/admin/company-status-check'),
+    run: () => call<{ started: boolean }>('/api/admin/company-status-check', { method: 'POST', body: '{}', idempotent: true }),
+    keep: (id: string) => call<{ ok: boolean }>(`/api/admin/company-status-check/keep/${encodeURIComponent(id)}`, { method: 'POST', body: '{}' }),
   },
 
   refresh: {

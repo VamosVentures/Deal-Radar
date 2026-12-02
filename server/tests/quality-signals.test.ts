@@ -253,7 +253,9 @@ describe('the official Vamos rubric is unchanged', () => {
     // v4.1 → v4.2 (2026-12-01): stage points, solo founder, Delaware,
     // LatAm/non-US and excluded sectors, calibrated on HubSpot decisions.
     // Component weights and the 8.0 threshold are unchanged.
-    expect(SCORING_VERSION).toBe('v4.2 (2026-12, calibrated on HubSpot decisions)');
+    // v4.2 → v4.3 (2026-12-01): Frontier flags (the unknown-stage cap was held),
+    // from the December review digest.
+    expect(SCORING_VERSION).toBe('v4.3 (2026-12, review digest: Frontier flags)');
   });
 
   it('the provisional gate can only demote, never promote', () => {
