@@ -281,6 +281,14 @@ export const demoApi: Api = {
     comparePortfolio: () => disabled(),
   },
 
+  // The review digest reads real decisions and calls the model: neither exists in the demo.
+  reviewDigest: {
+    list: () => Promise.resolve({ digests: [], approved: [], schedule: { active: false, label: 'Disabled in this demo build.' } }),
+    preview: () => disabled(),
+    run: () => disabled(),
+    decide: () => disabled(),
+  },
+
   refresh: {
     connectors: () => Promise.resolve<{ connectors: ConnectorInfo[] }>({
       connectors: [

@@ -1536,6 +1536,51 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_company_stage_decisions_company ON company_stage_decisions (company_id, decided_at);
     `,
   },
+  {
+    version: 29,
+    name: 'review-digests',
+    sql: `
+      -- Step 2 of "learn from reviews" (Andrew, 2026-12-01): a Claude
+      -- digest of the team's decisions — Deal Radar internal notes and
+      -- stage decisions plus HubSpot deal decisions — run monthly and on
+      -- demand. It PROPOSES changes to the Radar's levers; a person
+      -- approves or rejects each one, and approved ones are implemented
+      -- by hand. Nothing here changes scoring or sourcing by itself.
+      CREATE TABLE review_digests (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        period_from TEXT NOT NULL,
+        period_to TEXT NOT NULL,
+        trigger TEXT NOT NULL,          -- 'scheduled' | 'manual'
+        triggered_by TEXT,
+        status TEXT NOT NULL,           -- 'ok' | 'skipped' | 'error'
+        counts_json TEXT NOT NULL,      -- what was read: notes, decisions, omitted
+        summary TEXT,
+        themes_json TEXT,
+        data_notes TEXT,
+        model TEXT,
+        cost_usd REAL,
+        error TEXT
+      );
+      CREATE INDEX idx_review_digests_created ON review_digests (created_at);
+      CREATE TABLE review_digest_proposals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        digest_id TEXT NOT NULL REFERENCES review_digests(id) ON DELETE CASCADE,
+        lever TEXT NOT NULL,
+        title TEXT NOT NULL,
+        change TEXT NOT NULL,
+        rationale TEXT NOT NULL,
+        evidence_json TEXT NOT NULL,
+        supporting_decisions INTEGER NOT NULL DEFAULT 0,
+        confidence TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'proposed', -- proposed | approved | rejected | implemented
+        decided_by TEXT,
+        decided_at TEXT,
+        decision_note TEXT
+      );
+      CREATE INDEX idx_review_digest_proposals_digest ON review_digest_proposals (digest_id);
+    `,
+  },
 ];
 
 /** The highest migration version this build of the app knows about — used by /health/ready. */

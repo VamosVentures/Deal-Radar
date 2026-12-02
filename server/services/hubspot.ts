@@ -363,6 +363,101 @@ export interface HubSpotService {
     companyRecordId: string;
     note: string;
   }): Promise<{ noteId: string; demo: boolean }>;
+  /**
+   * READ-ONLY. The team's deal decisions made in HubSpot in a time
+   * window — for the monthly review digest. Never writes anything.
+   */
+  listDealDecisions(q: DealDecisionQuery): Promise<HubSpotDealDecision[]>;
+}
+
+// ── Deal decisions (read-only, for the review digest) ─────────────
+
+export interface DealDecisionQuery {
+  /** Inclusive start / exclusive end, ISO timestamps. */
+  from: string;
+  to: string;
+  /** HubSpot stage id → Deal Radar stage name, from the saved pipeline mapping. */
+  stageNames: Record<string, string>;
+  /** Stage ids that mean "moved forward" (Intro Meeting and later). */
+  forwardStageIds: string[];
+  /** Stage ids in the Passed/Revisit Deals Pipeline. */
+  passStageIds: string[];
+  /** Most decisions to return (newest kept). */
+  limit: number;
+}
+
+export interface HubSpotDealDecision {
+  dealId: string;
+  outcome: 'moved-forward' | 'passed' | 'revisit';
+  /** Deal Radar's name for the stage the decision put the deal in. */
+  stage: string;
+  decidedAt: string;
+  /** For a pass: the furthest live stage the deal ever reached, e.g. "Intro Meeting". */
+  reachedBeforePass: string | null;
+  reasons: string[];
+  notes: string;
+  /**
+   * Company context. Deliberately excludes founder names and every
+   * founder-identity property (diverse group, immigrant background): the
+   * digest learns from decisions, never from who the founders are.
+   */
+  company: {
+    name: string; description: string; industry: string; state: string; country: string;
+    round: string; businessModel: string; inboundOutbound: string;
+  } | null;
+}
+
+/** The company properties the digest may read — nothing about founders. */
+export const DIGEST_COMPANY_PROPERTIES = [
+  'name', 'description', 'industry_', 'state_', 'country_', 'round_currently_raising', 'business_model', 'inbound_outbound',
+] as const;
+
+type RawDeal = { id: string; properties: Record<string, string | null | undefined> };
+
+/**
+ * Which deals in a search page are DECISIONS made inside the window, and
+ * what they were. A deal counts when it ENTERED a stage in the window
+ * (HubSpot's hs_v2_date_entered_<stage> history), not merely when it was
+ * edited: a pass (current stage in the Passed/Revisit pipeline, entered in
+ * the window) wins over a forward move in the same window, and remembers
+ * how far the deal got first — "moved forward, then passed" is a signal.
+ */
+export function classifyDealDecisions(deals: RawDeal[], q: DealDecisionQuery): Omit<HubSpotDealDecision, 'company'>[] {
+  const from = Date.parse(q.from);
+  const to = Date.parse(q.to);
+  const entered = (d: RawDeal, stageId: string) => {
+    const t = Date.parse(d.properties[`hs_v2_date_entered_${stageId}`] ?? '');
+    return Number.isNaN(t) ? null : t;
+  };
+  const inWindow = (t: number | null): t is number => t !== null && t >= from && t < to;
+  const out: Omit<HubSpotDealDecision, 'company'>[] = [];
+  for (const d of deals) {
+    const p = d.properties;
+    const current = p.dealstage ?? '';
+    const reasons = String(p.pass_revisit_reasons ?? '').split(';').map((s) => s.trim()).filter(Boolean);
+    const notes = String(p.additional_notes_for_pass___revisit_reasons ?? '');
+    const furthest = [...q.forwardStageIds].reverse().find((id) => entered(d, id) !== null || current === id);
+    const passAt = q.passStageIds.includes(current) ? entered(d, current) : null;
+    if (inWindow(passAt)) {
+      const stage = q.stageNames[current] ?? current;
+      out.push({
+        dealId: d.id, outcome: /not a fit/i.test(stage) ? 'passed' : 'revisit', stage, decidedAt: new Date(passAt).toISOString(),
+        reachedBeforePass: furthest ? (q.stageNames[furthest] ?? furthest) : null, reasons, notes,
+      });
+      continue;
+    }
+    const forward = q.forwardStageIds
+      .map((id) => ({ id, at: entered(d, id) }))
+      .filter((x): x is { id: string; at: number } => inWindow(x.at))
+      .sort((a, b) => b.at - a.at)[0];
+    if (forward) {
+      out.push({
+        dealId: d.id, outcome: 'moved-forward', stage: q.stageNames[forward.id] ?? forward.id,
+        decidedAt: new Date(forward.at).toISOString(), reachedBeforePass: null, reasons: [], notes: '',
+      });
+    }
+  }
+  return out.sort((a, b) => b.decidedAt.localeCompare(a.decidedAt)).slice(0, q.limit);
 }
 
 // ── Live implementation ──────────────────────────────────────────
@@ -686,6 +781,68 @@ class LiveHubSpot implements HubSpotService {
         ? 'HubSpot record updated (existing explicit HubSpot field values were preserved).'
         : 'HubSpot records saved.',
     };
+  }
+
+  async listDealDecisions(q: DealDecisionQuery): Promise<HubSpotDealDecision[]> {
+    // 1. Deals touched since the window opened (search + page). Reading
+    //    stops at a bounded number of deals: a month of Vamos activity is
+    //    a few hundred, and the digest itself caps what it reads.
+    const stageIds = [...new Set([...q.forwardStageIds, ...q.passStageIds])];
+    const properties = [
+      'dealname', 'dealstage', 'pass_revisit_reasons', 'additional_notes_for_pass___revisit_reasons', 'hs_lastmodifieddate',
+      ...stageIds.map((id) => `hs_v2_date_entered_${id}`),
+    ];
+    const deals: RawDeal[] = [];
+    let after: string | undefined;
+    do {
+      const page = await this.call<{ results: RawDeal[]; paging?: { next?: { after?: string } } }>('/crm/v3/objects/deals/search', {
+        method: 'POST',
+        body: JSON.stringify({
+          filterGroups: [{ filters: [{ propertyName: 'hs_lastmodifieddate', operator: 'GTE', value: String(Date.parse(q.from)) }] }],
+          properties, limit: 100, sorts: [{ propertyName: 'hs_lastmodifieddate', direction: 'DESCENDING' }],
+          ...(after ? { after } : {}),
+        }),
+      });
+      deals.push(...page.results);
+      after = page.paging?.next?.after;
+    } while (after && deals.length < 2_000);
+
+    const decisions = classifyDealDecisions(deals, q);
+    if (decisions.length === 0) return [];
+
+    // 2. Each deal's company (associations, then a batch read of the
+    //    allowed properties only).
+    const dealToCompany = new Map<string, string>();
+    for (let i = 0; i < decisions.length; i += 100) {
+      const res = await this.call<{ results?: { from: { id: string }; to?: { toObjectId: number | string }[] }[] }>(
+        '/crm/v4/associations/deals/companies/batch/read',
+        { method: 'POST', body: JSON.stringify({ inputs: decisions.slice(i, i + 100).map((d) => ({ id: d.dealId })) }) },
+      );
+      for (const r of res.results ?? []) {
+        const first = r.to?.[0]?.toObjectId;
+        if (first !== undefined) dealToCompany.set(String(r.from.id), String(first));
+      }
+    }
+    const companyIds = [...new Set(dealToCompany.values())];
+    const companies = new Map<string, Record<string, string | null | undefined>>();
+    for (let i = 0; i < companyIds.length; i += 100) {
+      const res = await this.call<{ results?: { id: string; properties: Record<string, string | null> }[] }>(
+        '/crm/v3/objects/companies/batch/read',
+        { method: 'POST', body: JSON.stringify({ properties: DIGEST_COMPANY_PROPERTIES, inputs: companyIds.slice(i, i + 100).map((id) => ({ id })) }) },
+      );
+      for (const r of res.results ?? []) companies.set(r.id, r.properties);
+    }
+    const s = (v: string | null | undefined) => (v ?? '').trim();
+    return decisions.map((d) => {
+      const c = companies.get(dealToCompany.get(d.dealId) ?? '');
+      return {
+        ...d,
+        company: c ? {
+          name: s(c.name), description: s(c.description), industry: s(c.industry_), state: s(c.state_), country: s(c.country_),
+          round: s(c.round_currently_raising), businessModel: s(c.business_model), inboundOutbound: s(c.inbound_outbound),
+        } : null,
+      };
+    });
   }
 
   async logActivity(args: { companyRecordId: string; note: string }) {
