@@ -43,8 +43,8 @@ describe('stage points follow how often the team moves a stage forward', () => {
 
 describe('a solo founder scores 0 only when the record says so', () => {
   const solo = { ...base, founders: [base.founders[0]] };
-  it('team size 1 → no count points', () => {
-    expect(comp({ ...solo, teamSize: 1 }, 'founder').points).toBe(2); // only the background points
+  it('team size 1 is NOT proof — importers write 1 when the size is unknown', () => {
+    expect(comp({ ...solo, teamSize: 1 }, 'founder').points).toBe(3); // count point kept
   });
   it('described as the sole founder → no count points', () => {
     expect(comp({ ...solo, founders: [{ ...base.founders[0], role: 'Sole founder & CEO' }] }, 'founder').points).toBe(2);
@@ -73,9 +73,33 @@ describe('geography', () => {
     expect(comp(c, 'geo')).toMatchObject({ points: 0, assessable: true });
     expect(flags(c)).toContain('outside-geography');
   });
-  it('a place with no country named stays unknown — never guessed', () => {
-    const c = { ...base, state: '??', city: 'Barcelona' };
-    expect(comp(c, 'geo')).toMatchObject({ points: 2, assessable: false });
+  it('a place that names no country and is not a known foreign city stays unknown — never guessed', () => {
+    for (const city of ['Unknown', 'Remote', 'Melbourne', 'Dublin', 'Cambridge']) {
+      const c = { ...base, state: '??', city };
+      expect(comp(c, 'geo'), city).toMatchObject({ points: 2, assessable: false });
+      expect(flags(c), city).not.toContain('outside-geography');
+    }
+  });
+  it('a known foreign city with no country recorded is outside the US (production: "London", "Seoul")', () => {
+    for (const city of ['London', 'Seoul', 'Sydney NSW', 'Tel Aviv-Yafo', 'Barcelona']) {
+      const c = { ...base, state: '??', city };
+      expect(comp(c, 'geo').points, city).toBe(0);
+      expect(flags(c), city).toContain('outside-geography');
+    }
+  });
+  it('a non-US code in the state field is read as that country (production: "UK", "ON")', () => {
+    expect(flags({ ...base, city: 'Nottingham', state: 'UK' })).toContain('outside-geography');
+    expect(flags({ ...base, city: 'Ottawa', state: 'ON' })).toContain('outside-geography');
+    expect(comp({ ...base, city: 'Ottawa', state: 'ON' }, 'geo').points).toBe(0);
+  });
+  it('a recorded US state is trusted even when the city looks foreign — a reviewer corrects it', () => {
+    const c = { ...base, city: 'London', state: 'FL' };
+    expect(comp(c, 'geo').points).toBe(4);
+    expect(flags(c)).not.toContain('outside-geography');
+  });
+  it('a company whose own market is Latin America scores as LatAm wherever it is (production: RUUF, Santiago)', () => {
+    const c = { ...base, city: 'Santiago', state: '??', oneLiner: 'Managed marketplace for solar in Latam.' };
+    expect(comp(c, 'geo')).toMatchObject({ points: 4, assessable: true });
     expect(flags(c)).not.toContain('outside-geography');
   });
   it('preferred and other US states are unchanged', () => {
@@ -139,8 +163,11 @@ describe('automatic sourcing rejects them before they reach the Radar', () => {
   it('keeps a company abroad whose own market is Latin America', () => {
     expect(codes(candidate({ hqCity: 'Madrid, Spain', pitch: 'Payroll software for SMBs across Latin America.' }))).toEqual([]);
   });
+  it('rejects a known foreign city even with no country named', () => {
+    expect(codes(candidate({ hqCity: 'Toronto' }))).toContain('outside-geography');
+  });
   it('never rejects an unknown location', () => {
-    expect(codes(candidate({ hqCity: 'Barcelona' }))).toEqual([]);
+    expect(codes(candidate({ hqCity: 'Melbourne' }))).toEqual([]);
   });
 });
 

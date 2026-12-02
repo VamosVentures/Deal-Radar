@@ -304,29 +304,32 @@ describe('displayed geography agrees with scoring assessability', () => {
     expect(displayed(c)).toBe('Los Angeles, CA');
   });
 
-  it('an unresolvable foreign city keeps its city and stays UNassessable — never an invented state', () => {
+  it('a foreign city keeps its city — never an invented US state — and is scored as outside the US', () => {
     expect(resolveCityState('London')).toEqual({ city: 'London', state: null });
     const c = promisingShape({ city: 'London', state: '??' });
-    const fit = scoreCompany(c, NOW);
-    expect(fit.components.find((x) => x.key === 'geo')!.assessable).toBe(false);
-    // And the display says so rather than implying a scored location.
+    const geo = scoreCompany(c, NOW).components.find((x) => x.key === 'geo')!;
+    // Since v4.2 (2026-12-01) a recognised foreign city is a finding, not
+    // a gap: non-US, non-LatAm companies are not eligible, so it scores 0
+    // and is flagged. The display still shows only the city.
+    expect(geo).toMatchObject({ assessable: true, points: 0 });
     expect(displayed(c)).toBe('London');
   });
 
-  it('geography assessability is decided by the STATE, and the display must not imply otherwise', () => {
-    // The invariant, stated directly: for every combination, "we show a
-    // state" and "geography scores" must agree.
-    const combos: { city: string; state: string }[] = [
-      { city: 'Austin', state: 'TX' },
-      { city: 'Unknown', state: '??' },
-      { city: 'London', state: '??' },
-      { city: 'Los Angeles', state: 'CA' },
+  it('geography is assessable exactly when a state is shown or a foreign place is recognised', () => {
+    const combos: { city: string; state: string; recognisedAbroad: boolean }[] = [
+      { city: 'Austin', state: 'TX', recognisedAbroad: false },
+      { city: 'Unknown', state: '??', recognisedAbroad: false },
+      { city: 'Melbourne', state: '??', recognisedAbroad: false }, // could be Florida — not guessed
+      { city: 'London', state: '??', recognisedAbroad: true },
+      { city: 'São Paulo, Brazil', state: '??', recognisedAbroad: true },
+      { city: 'Los Angeles', state: 'CA', recognisedAbroad: false },
     ];
-    for (const { city, state } of combos) {
+    for (const { city, state, recognisedAbroad } of combos) {
       const c = promisingShape({ city, state });
       const assessable = scoreCompany(c, NOW).components.find((x) => x.key === 'geo')!.assessable;
-      const showsState = state !== '??';
-      expect(showsState, `${city}/${state}`).toBe(assessable);
+      expect(state !== '??' || recognisedAbroad, `${city}/${state}`).toBe(assessable);
+      // The display never shows a state that is not on record.
+      if (state === '??') expect(displayed(c), city).not.toMatch(/,\s*[A-Z]{2}$/);
     }
   });
 
