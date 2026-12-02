@@ -66,17 +66,43 @@ describe('the sync request', () => {
   });
 
   it('accepts one with a reason, and keeps the context', () => {
-    const r = companySyncRequestSchema.parse(request('Revisit in 6 months', { passRevisitReason: 'Traction', passRevisitNotes: 'No revenue yet; check back after pilots.' }));
-    expect(r.deal).toMatchObject({ passRevisitReason: 'Traction', passRevisitNotes: 'No revenue yet; check back after pilots.' });
+    const r = companySyncRequestSchema.parse(request('Revisit in 6 months', { passRevisitReasons: ['Traction'], passRevisitNotes: 'No revenue yet; check back after pilots.' }));
+    expect(r.deal).toMatchObject({ passRevisitReasons: ['Traction'], passRevisitNotes: 'No revenue yet; check back after pilots.' });
   });
 
   it('drops a reason sent with a Live Deals stage, so HubSpot never gets a stale one', () => {
-    const r = companySyncRequestSchema.parse(request('Intro Meeting', { passRevisitReason: 'Market', passRevisitNotes: 'old' }));
-    expect(r.deal).toMatchObject({ passRevisitReason: null, passRevisitNotes: null });
+    const r = companySyncRequestSchema.parse(request('Intro Meeting', { passRevisitReasons: ['Market'], passRevisitNotes: 'old' }));
+    expect(r.deal).toMatchObject({ passRevisitReasons: null, passRevisitNotes: null });
+  });
+
+  it('refuses an empty reason list for a Passed/Revisit stage', () => {
+    expect(companySyncRequestSchema.safeParse(request('Not A Fit', { passRevisitReasons: [] })).success).toBe(false);
+  });
+
+  it('accepts several reasons, de-duplicated and in HubSpot\'s option order', () => {
+    const r = companySyncRequestSchema.parse(request('Not A Fit', { passRevisitReasons: ['Geography', 'Traction', 'Geography'] }));
+    expect(r.deal.passRevisitReasons).toEqual(['Traction', 'Geography']);
+  });
+
+  it('rejects a reason that is not one of HubSpot\'s options', () => {
+    expect(companySyncRequestSchema.safeParse(request('Not A Fit', { passRevisitReasons: ['Vibes' as never] })).success).toBe(false);
+  });
+
+  it('still reads a failed sync stored before the reason became a list (single passRevisitReason)', () => {
+    const old = request('Revisit in 1 year');
+    const r = companySyncRequestSchema.parse({ ...old, deal: { ...old.deal, passRevisitReason: 'Team' } });
+    expect(r.deal.passRevisitReasons).toEqual(['Team']);
+    expect(r.deal).not.toHaveProperty('passRevisitReason');
+  });
+
+  it('sends several reasons to HubSpot as one ";"-joined value, as HubSpot stores a multi-select', () => {
+    expect(buildDealProperties(deal({ passRevisitReasons: ['Traction', 'Team', 'Exit'] }), 's', 'p'))
+      .toMatchObject({ pass_revisit_reasons: 'Traction;Team;Exit' });
+    expect(buildDealProperties(deal({ passRevisitReasons: [] }), 's', 'p')).not.toHaveProperty('pass_revisit_reasons');
   });
 
   it('writes HubSpot\'s own pass/revisit properties, and nothing when there is no reason', () => {
-    expect(buildDealProperties(deal({ passRevisitReason: 'Team', passRevisitNotes: 'Solo technical founder.' }), 's', 'p')).toMatchObject({
+    expect(buildDealProperties(deal({ passRevisitReasons: ['Team'], passRevisitNotes: 'Solo technical founder.' }), 's', 'p')).toMatchObject({
       pass_revisit_reasons: 'Team', additional_notes_for_pass___revisit_reasons: 'Solo technical founder.',
     });
     const live = buildDealProperties(deal(), 's', 'p');
@@ -116,14 +142,14 @@ describe('Add to HubSpot, end to end', () => {
   it('a Passed/Revisit stage sends the reason and context to HubSpot and records the decision in Deal Radar', async () => {
     const agent = await setup();
     const res = await agent.post('/api/hubspot/sync-company')
-      .send(request('Not A Fit', { passRevisitReason: 'Market', passRevisitNotes: 'Market too small for a fund-returner.' }));
+      .send(request('Not A Fit', { passRevisitReasons: ['Team', 'Market'], passRevisitNotes: 'Market too small for a fund-returner.' }));
     expect(res.status).toBe(200);
     expect(hubspotDeal().properties).toMatchObject({
-      dealstage: 's-Not A Fit', pass_revisit_reasons: 'Market',
+      dealstage: 's-Not A Fit', pass_revisit_reasons: 'Market;Team',
       additional_notes_for_pass___revisit_reasons: 'Market too small for a fund-returner.',
     });
     expect(stageDecisionsFor('co-1')).toEqual([expect.objectContaining({
-      hubspotStage: 'Not A Fit', passReason: 'Market', passNotes: 'Market too small for a fund-returner.',
+      hubspotStage: 'Not A Fit', passReasons: ['Market', 'Team'], passNotes: 'Market too small for a fund-returner.',
     })]);
     expect(stageDecisionsFor('co-1')[0].decidedBy).toBeTruthy();
   });
@@ -141,7 +167,7 @@ describe('Add to HubSpot, end to end', () => {
     const res = await agent.post('/api/hubspot/sync-company').send(request('Intro Meeting'));
     expect(res.status).toBe(200);
     expect(hubspotDeal().properties).not.toHaveProperty('pass_revisit_reasons');
-    expect(stageDecisionsFor('co-1')).toEqual([expect.objectContaining({ hubspotStage: 'Intro Meeting', passReason: null, passNotes: null })]);
+    expect(stageDecisionsFor('co-1')).toEqual([expect.objectContaining({ hubspotStage: 'Intro Meeting', passReasons: [], passNotes: null })]);
   });
 
   it('the standalone deal route applies the same rule', async () => {

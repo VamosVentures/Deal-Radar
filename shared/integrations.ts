@@ -321,8 +321,8 @@ export function cleanJobTitle(role: string): string {
 
 /**
  * HubSpot's own "Pass/Revisit Reasons" deal property (`pass_revisit_reasons`),
- * a single-choice dropdown — values and labels copied from Vamos's portal
- * on 2026-11-19. The team picks one of these, plus optional free-text
+ * a MULTI-select (checkboxes) — values and labels copied from Vamos's portal
+ * on 2026-11-19. The team picks one or more of these, plus optional free-text
  * context, whenever a deal moves into the Passed/Revisit Deals Pipeline;
  * Deal Radar asks the same question at the same moment (Andrew, 2026-11-19)
  * so the reason lands in HubSpot AND stays in Deal Radar to learn from.
@@ -346,7 +346,34 @@ export type PassRevisitReason = (typeof PASS_REVISIT_REASONS)[number]['value'];
 /** HubSpot's single-line text property; generous, but bounded. */
 export const PASS_REVISIT_NOTES_MAX = 2000;
 
-export const hubspotDealRecordSchema = z.object({
+/**
+ * HubSpot stores a multi-select's value as one string, options joined by
+ * ";". Deal Radar stores the reasons the same way (company_stage_decisions.pass_reason),
+ * so one old single-reason row reads back as a one-item list.
+ */
+export const PASS_REVISIT_REASON_SEPARATOR = ';';
+export function joinPassRevisitReasons(reasons: readonly string[] | null | undefined): string | null {
+  return reasons && reasons.length > 0 ? reasons.join(PASS_REVISIT_REASON_SEPARATOR) : null;
+}
+export function splitPassRevisitReasons(stored: string | null | undefined): string[] {
+  return (stored ?? '').split(PASS_REVISIT_REASON_SEPARATOR).map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * Up to 2026-12-01 the reason was a single value, `passRevisitReason`.
+ * Failed syncs keep their request to be retried later, so an older stored
+ * payload still carries that name — read it as a one-item list.
+ */
+function upgradeLegacyPassReason(input: unknown): unknown {
+  if (!input || typeof input !== 'object') return input;
+  const { passRevisitReason, ...rest } = input as Record<string, unknown>;
+  if (rest.passRevisitReasons === undefined && typeof passRevisitReason === 'string' && passRevisitReason) {
+    return { ...rest, passRevisitReasons: [passRevisitReason] };
+  }
+  return passRevisitReason === undefined ? input : rest;
+}
+
+export const hubspotDealRecordSchema = z.preprocess(upgradeLegacyPassReason, z.object({
   companyName: z.string().min(1),
   fitScore: z.number().min(1).max(10),
   recommendation: z.string(),
@@ -371,13 +398,17 @@ export const hubspotDealRecordSchema = z.object({
   /** Evidence source URLs backing the recommendation. */
   sourceUrls: z.array(z.string()).default([]),
   /**
-   * Why the deal is passed or set to revisit — required for, and only sent
-   * with, a Passed/Revisit Deals Pipeline stage (see companySyncRequestSchema).
-   * Written to HubSpot's own `pass_revisit_reasons` / `additional_notes_for_pass___revisit_reasons`.
+   * Why the deal is passed or set to revisit — one or more reasons, as in
+   * HubSpot. Required for, and only sent with, a Passed/Revisit Deals
+   * Pipeline stage (see companySyncRequestSchema). Written to HubSpot's own
+   * `pass_revisit_reasons` / `additional_notes_for_pass___revisit_reasons`.
+   * Duplicates are dropped and the list is put in HubSpot's option order.
    */
-  passRevisitReason: z.enum(PASS_REVISIT_REASON_VALUES).nullable().optional(),
+  passRevisitReasons: z.array(z.enum(PASS_REVISIT_REASON_VALUES))
+    .transform((picked) => PASS_REVISIT_REASON_VALUES.filter((v) => picked.includes(v)))
+    .nullable().optional(),
   passRevisitNotes: z.string().trim().max(PASS_REVISIT_NOTES_MAX).nullable().optional(),
-});
+}));
 export type HubSpotDealRecord = z.infer<typeof hubspotDealRecordSchema>;
 
 // ── Radar → HubSpot pipeline mapping ─────────────────────────────
@@ -514,14 +545,14 @@ export const companySyncRequestFieldsSchema = z.object({
 
 export const companySyncRequestSchema = companySyncRequestFieldsSchema
   // HubSpot's rule, enforced here too: a Passed/Revisit stage needs a reason.
-  .refine((r) => !isPassRevisitStage(r.radarStage) || !!r.deal.passRevisitReason, {
-    message: 'Choose a pass/revisit reason — it is required for a Passed/Revisit Deals Pipeline stage.',
-    path: ['deal', 'passRevisitReason'],
+  .refine((r) => !isPassRevisitStage(r.radarStage) || (r.deal.passRevisitReasons?.length ?? 0) > 0, {
+    message: 'Choose at least one pass/revisit reason — it is required for a Passed/Revisit Deals Pipeline stage.',
+    path: ['deal', 'passRevisitReasons'],
   })
   // …and only there: a Live Deals stage never carries a stale reason to HubSpot.
   .transform((r) => (isPassRevisitStage(r.radarStage)
     ? r
-    : { ...r, deal: { ...r.deal, passRevisitReason: null, passRevisitNotes: null } }));
+    : { ...r, deal: { ...r.deal, passRevisitReasons: null, passRevisitNotes: null } }));
 export type CompanySyncRequest = z.infer<typeof companySyncRequestSchema>;
 
 export interface DuplicateMatch {
