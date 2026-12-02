@@ -561,8 +561,30 @@ export interface DuplicateMatch {
   domain: string | null;
   /** What matched: domain, name, or founder email. Idempotency for a record Deal Radar already synced is handled separately, via its own locally-persisted hubspot_company_id/hubspot_deal_id link — not a HubSpot-side property. */
   matchedOn: 'domain' | 'name' | 'founder-email';
+  /**
+   * What recordId is. Always 'company' for domain/name matches. A
+   * founder-email match resolves to the contact's company when HubSpot
+   * has one; a contact with no company stays 'contact' and can't be
+   * "updated" as a company (it would otherwise send a contact id to the
+   * companies endpoint).
+   */
+  recordType: 'company' | 'contact';
+  /**
+   * The deal already attached to this company, if any. Vamos keeps one
+   * deal per company, so linking to this company reuses that deal
+   * instead of creating a second one (Andrew, 2026-12-02).
+   */
+  existingDeal: ExistingDealInfo | null;
   url: string | null; // link into HubSpot when live
   demo: boolean;
+}
+
+export interface ExistingDealInfo {
+  id: string;
+  name: string;
+  /** Stage label when known, else the raw stage id. */
+  stage: string;
+  url: string | null;
 }
 
 export interface SyncResult {
@@ -573,6 +595,13 @@ export interface SyncResult {
   dealId: string;
   dealUrl: string | null;
   action: 'created' | 'updated';
+  /**
+   * What happened to the deal. 'linked-existing' = the company already
+   * had a deal in HubSpot (e.g. from the founder form), so Deal Radar
+   * attached its note to that deal and left its stage, pipeline, name
+   * and owner untouched — no second deal is created.
+   */
+  dealAction: 'created' | 'updated' | 'linked-existing';
   message: string;
 }
 

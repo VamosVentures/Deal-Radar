@@ -29,16 +29,30 @@ describe('LiveHubSpot (stubbed network)', () => {
     dealExists?: boolean;
     dealCreateCalls?: number;
     dealPatchBodies?: Record<string, unknown>[];
+    /** Deals already attached to company HS-1 in HubSpot (e.g. from the founder form). */
+    companyDeals?: { id: string; dealname: string; dealstage: string; createdate: string }[];
+    noteBodies?: string[];
   }
 
   function stubPortal(state: PortalState) {
     state.dealCreateCalls ??= 0;
     state.dealPatchBodies ??= [];
+    state.noteBodies ??= [];
     vi.stubGlobal('fetch', vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
       const method = init?.method ?? 'GET';
       if (u.includes('/crm/v3/objects/companies/search')) {
         return jsonResponse({ results: [] });
+      }
+      if (method === 'GET' && u.includes('/crm/v4/objects/companies/HS-1/associations/deals')) {
+        // HubSpot's v4 associations API returns numeric ids.
+        return jsonResponse({ results: (state.companyDeals ?? []).map((d) => ({ toObjectId: Number(d.id) })) });
+      }
+      if (method === 'POST' && u.endsWith('/crm/v3/objects/deals/batch/read')) {
+        const ids = (JSON.parse(String(init?.body ?? '{}')).inputs as { id: string }[]).map((i) => i.id);
+        return jsonResponse({
+          results: (state.companyDeals ?? []).filter((d) => ids.includes(d.id)).map((d) => ({ id: d.id, properties: d })),
+        });
       }
       if (u.includes('/crm/v3/objects/contacts/search')) return jsonResponse({ results: [] });
       if (method === 'GET' && u.includes('/crm/v3/objects/companies/HS-1')) {
@@ -63,7 +77,10 @@ describe('LiveHubSpot (stubbed network)', () => {
         state.dealExists = true;
         return jsonResponse({ id: 'DL-1' });
       }
-      if (method === 'POST' && u.endsWith('/crm/v3/objects/notes')) return jsonResponse({ id: 'NOTE-1' });
+      if (method === 'POST' && u.endsWith('/crm/v3/objects/notes')) {
+        state.noteBodies!.push(String(JSON.parse(String(init?.body ?? '{}')).properties?.hs_note_body ?? ''));
+        return jsonResponse({ id: 'NOTE-1' });
+      }
       if (method === 'PUT' && u.includes('/associations/')) return jsonResponse({});
       if (u.endsWith('/crm/v3/objects/companies?limit=1')) return jsonResponse({ results: [] });
       throw new Error(`Unexpected request in test: ${method} ${u}`);
@@ -243,6 +260,138 @@ describe('LiveHubSpot (stubbed network)', () => {
     expect(patch.domain).toBe('radar.example.com');   // empty → filled from recorded facts
     expect(patch.website).toBe('https://radar.example.com');
     expect(patch.description).toBe('Derived description.');
+  });
+
+  // ── One deal per company (Andrew, 2026-12-02) ──────────────────
+  // The founder form always creates a company AND a deal. Linking a
+  // Radar company to that existing company must reuse its deal, never
+  // add a second one — and must leave that deal as the team set it.
+
+  it('linking to an existing company that already has a deal reuses that deal: no second deal, no change to it', async () => {
+    const state: PortalState = {
+      companyExists: true, createCalls: 0, patchBodies: [], existingProperties: {},
+      companyDeals: [{ id: '501', dealname: 'Founder Form Name', dealstage: 'not-a-fit', createdate: '2025-03-01T00:00:00Z' }],
+    };
+    stubPortal(state);
+    const { hubspotService } = await liveService();
+    const result = await hubspotService().syncCompany({
+      company: company(), contacts: [], deal: { ...deal(), passRevisitReasons: ['Traction'], passRevisitNotes: 'Too early' },
+      stageId: 'intro-meeting', pipelineId: 'p-1', resolution: 'update-existing', existingRecordId: 'HS-1', existingDealId: null,
+    });
+    expect(result.dealId).toBe('501');
+    expect(result.dealAction).toBe('linked-existing');
+    expect(result.action).toBe('updated');
+    expect(state.dealCreateCalls).toBe(0);
+    expect(state.dealPatchBodies).toHaveLength(0); // stage, pipeline, name, owner all untouched
+    expect(state.noteBodies![0]).toContain('no new deal was created');
+    expect(state.noteBodies![0]).toContain("Reviewer's pass/revisit reasons: Traction — Too early");
+  });
+
+  it('when the existing company has several deals, the newest one is reused', async () => {
+    const state: PortalState = {
+      companyExists: true, createCalls: 0, patchBodies: [], existingProperties: {},
+      companyDeals: [
+        { id: '501', dealname: 'Old', dealstage: 's', createdate: '2024-01-01T00:00:00Z' },
+        { id: '502', dealname: 'Newest', dealstage: 's', createdate: '2026-06-01T00:00:00Z' },
+      ],
+    };
+    stubPortal(state);
+    const { hubspotService } = await liveService();
+    const result = await hubspotService().syncCompany({
+      company: company(), contacts: [], deal: deal(),
+      stageId: 's-1', pipelineId: 'p-1', resolution: 'update-existing', existingRecordId: 'HS-1', existingDealId: null,
+    });
+    expect(result.dealId).toBe('502');
+    expect(state.dealCreateCalls).toBe(0);
+  });
+
+  it('an existing company with no deal gets one created, as before', async () => {
+    const state: PortalState = { companyExists: true, createCalls: 0, patchBodies: [], existingProperties: {}, companyDeals: [] };
+    stubPortal(state);
+    const { hubspotService } = await liveService();
+    const result = await hubspotService().syncCompany({
+      company: company(), contacts: [], deal: deal(),
+      stageId: 's-1', pipelineId: 'p-1', resolution: 'update-existing', existingRecordId: 'HS-1', existingDealId: null,
+    });
+    expect(result.dealAction).toBe('created');
+    expect(state.dealCreateCalls).toBe(1);
+    expect(state.noteBodies![0]).not.toContain('no new deal was created');
+  });
+
+  it('a later resync of a deal Deal Radar already linked keeps that deal\'s name', async () => {
+    const state: PortalState = { companyExists: true, createCalls: 0, patchBodies: [], existingProperties: {}, dealExists: true };
+    stubPortal(state);
+    const { hubspotService } = await liveService();
+    await hubspotService().syncCompany({
+      company: company(), contacts: [], deal: deal(),
+      stageId: 's-2', pipelineId: 'p-1', resolution: 'update-existing', existingRecordId: 'HS-1', existingDealId: 'DL-1',
+    });
+    const props = state.dealPatchBodies![0].properties as Record<string, unknown>;
+    expect(props).not.toHaveProperty('dealname');
+    expect(props).not.toHaveProperty('hubspot_owner_id');
+  });
+});
+
+describe('LiveHubSpot duplicate check (stubbed network)', () => {
+  /**
+   * A portal with company 900 ("Acme", one founder-form deal) whose
+   * founder contact 77 is linked to it, and contact 78 linked to nothing.
+   */
+  function stubDuplicatePortal(opts: { domainHit: boolean }) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (u.endsWith('/crm/v3/objects/companies/search')) {
+        const prop = body.filterGroups[0].filters[0].propertyName;
+        return jsonResponse({
+          results: opts.domainHit && prop === 'domain' ? [{ id: '900', properties: { name: 'Acme', domain: 'acme.com' } }] : [],
+        });
+      }
+      if (u.endsWith('/crm/v3/objects/contacts/search')) {
+        const email = body.filterGroups[0].filters[0].value;
+        if (email === 'linked@acme.com') return jsonResponse({ results: [{ id: '77', properties: { email, firstname: 'Ana', lastname: 'Linked' } }] });
+        if (email === 'loose@acme.com') return jsonResponse({ results: [{ id: '78', properties: { email, firstname: 'Lu', lastname: 'Loose' } }] });
+        return jsonResponse({ results: [] });
+      }
+      if (u.includes('/crm/v4/objects/contacts/77/associations/companies')) return jsonResponse({ results: [{ toObjectId: 900 }] });
+      if (u.includes('/crm/v4/objects/contacts/78/associations/companies')) return jsonResponse({ results: [] });
+      if (method === 'GET' && u.includes('/crm/v3/objects/companies/900')) return jsonResponse({ id: '900', properties: { name: 'Acme', domain: 'acme.com' } });
+      if (u.includes('/crm/v4/objects/companies/900/associations/deals')) return jsonResponse({ results: [{ toObjectId: 555 }] });
+      if (u.endsWith('/crm/v3/objects/deals/batch/read')) {
+        return jsonResponse({ results: [{ id: '555', properties: { dealname: 'Acme', dealstage: 'stage-naf', createdate: '2025-03-01T00:00:00Z' } }] });
+      }
+      if (u.endsWith('/crm/v3/pipelines/deals')) {
+        return jsonResponse({ results: [{ id: 'p', label: 'Passed', stages: [{ id: 'stage-naf', label: 'Not A Fit' }] }] });
+      }
+      throw new Error(`Unexpected request in test: ${method} ${u}`);
+    }));
+  }
+
+  async function liveService() {
+    process.env.HUBSPOT_ACCESS_TOKEN = 'test-live-token';
+    vi.resetModules();
+    return (await import('../services/hubspot')).hubspotService();
+  }
+
+  it('a company match shows the deal it already has, with its stage name', async () => {
+    stubDuplicatePortal({ domainHit: true });
+    const matches = await (await liveService()).checkDuplicate({ name: 'Acme', domain: 'acme.com' });
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({ recordId: '900', recordType: 'company', matchedOn: 'domain' });
+    expect(matches[0].existingDeal).toMatchObject({ id: '555', name: 'Acme', stage: 'Not A Fit' });
+  });
+
+  it('a founder-email match points at the founder\'s company, not the contact', async () => {
+    stubDuplicatePortal({ domainHit: false });
+    const matches = await (await liveService()).checkDuplicate({
+      name: 'Acme Renamed', domain: null, founderEmails: ['linked@acme.com', 'loose@acme.com'],
+    });
+    expect(matches).toHaveLength(2);
+    expect(matches[0]).toMatchObject({ recordId: '900', recordType: 'company', matchedOn: 'founder-email' });
+    expect(matches[0].existingDeal?.id).toBe('555');
+    // A founder linked to no company stays a contact — there is no company to update.
+    expect(matches[1]).toMatchObject({ recordId: '78', recordType: 'contact', existingDeal: null });
   });
 });
 

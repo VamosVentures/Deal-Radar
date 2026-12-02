@@ -436,22 +436,41 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
         <div className="space-y-3">
           <p className="text-sm">
             {matches.length} possible existing record{matches.length === 1 ? '' : 's'} found in HubSpot
-            {matches[0]?.matchedOn === 'domain' ? ' with the same domain' : ' with a matching name'}.
+            {matches[0]?.matchedOn === 'domain' ? ' with the same domain'
+              : matches[0]?.matchedOn === 'founder-email' ? ' through a founder\'s email' : ' with a matching name'}.
             Nothing was created yet — choose how to proceed.
           </p>
           <div className="space-y-2">
             {matches.map((m) => (
-              <div key={m.recordId} className="flex flex-wrap items-center gap-2 rounded-[2px] border border-line bg-paper px-3 py-2 text-sm">
+              <div key={m.recordId} className="flex flex-wrap items-center gap-2 rounded-[2px] border border-line bg-paper px-3 py-2 text-sm" data-testid="hubspot-duplicate-match">
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold">{m.name}</div>
                   <div className="font-mono text-[11px] text-slate-mid">
                     {m.domain ?? 'no domain'} · matched on {m.matchedOn} · id {m.recordId}
                   </div>
+                  {m.existingDeal && (
+                    // One deal per company: updating this record reuses
+                    // this deal, so say so before the reviewer clicks.
+                    <div className="mt-1 text-xs text-ink/80" data-testid="hubspot-existing-deal">
+                      Already has a deal: <span className="font-semibold">{m.existingDeal.name || 'Untitled deal'}</span> ({m.existingDeal.stage}).
+                      {' '}Updating this record links to that deal; no new deal is created and its stage isn&apos;t changed.
+                      {m.existingDeal.url && (
+                        <>{' '}<a href={m.existingDeal.url} target="_blank" rel="noreferrer" className="text-verde underline">View deal</a></>
+                      )}
+                    </div>
+                  )}
+                  {m.recordType === 'contact' && (
+                    <div className="mt-1 text-xs text-ink/80">
+                      This founder is in HubSpot but not linked to any company, so there is no company record to update.
+                    </div>
+                  )}
                 </div>
                 {m.url && <a href={m.url} target="_blank" rel="noreferrer" className="text-xs text-verde underline">View in HubSpot</a>}
-                <button className={btnPrimary} onClick={() => submit('update-existing', m.recordId)} disabled={busy}>
-                  Update this record
-                </button>
+                {m.recordType === 'company' && (
+                  <button className={btnPrimary} onClick={() => submit('update-existing', m.recordId)} disabled={busy}>
+                    Update this record
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -470,7 +489,8 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
         <div className="space-y-3">
           <div className="rounded-[2px] bg-verde-soft px-3 py-2 text-sm text-verde">
             <div className="flex items-center gap-2 font-semibold">
-              Saved — company {result.action}, {result.contactIds.length} contact{result.contactIds.length === 1 ? '' : 's'}, 1 deal
+              Saved — company {result.action}, {result.contactIds.length} contact{result.contactIds.length === 1 ? '' : 's'},
+              {' '}{result.dealAction === 'linked-existing' ? 'linked to its existing deal' : `deal ${result.dealAction}`}
             </div>
             <p className="mt-1 text-xs text-ink/80">{result.message}</p>
           </div>
@@ -480,6 +500,11 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
           {result.companyUrl && (
             <a href={result.companyUrl} target="_blank" rel="noreferrer" className="inline-block text-sm text-verde underline">
               Open company in HubSpot →
+            </a>
+          )}
+          {result.dealUrl && (
+            <a href={result.dealUrl} target="_blank" rel="noreferrer" className="ml-4 inline-block text-sm text-verde underline">
+              Open deal in HubSpot →
             </a>
           )}
           <footer className="flex justify-end gap-2 border-t border-line pt-3">

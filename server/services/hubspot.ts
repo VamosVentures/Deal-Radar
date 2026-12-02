@@ -305,9 +305,18 @@ export function buildDealProperties(d: HubSpotDealRecord, stageId: string, pipel
  * into one Note attached to the deal and company at sync time, per
  * Andrew's 2026-09-01 decision. Nothing here is a HubSpot property.
  */
-export function buildSyncNoteBody(deal: HubSpotDealRecord, updating: boolean): string {
+export function buildSyncNoteBody(deal: HubSpotDealRecord, updating: boolean, linkedExistingDeal = false): string {
   const lines = [
     updating ? 'Deal Radar sync update' : 'Added by Vamos Deal Radar',
+    // The company already had a deal (e.g. from the founder form): Deal
+    // Radar attached to it instead of creating a second one, and left it
+    // exactly as the team set it — so the reviewer's call goes here.
+    linkedExistingDeal
+      ? 'Found by Deal Radar; this company was already in HubSpot with this deal, so no new deal was created and this deal\'s stage was not changed.'
+      : null,
+    linkedExistingDeal && deal.passRevisitReasons && deal.passRevisitReasons.length > 0
+      ? `Reviewer's pass/revisit reasons: ${deal.passRevisitReasons.join(', ')}${deal.passRevisitNotes ? ` — ${deal.passRevisitNotes}` : ''}`
+      : null,
     `Fit score: ${deal.fitScore}/10 — ${deal.recommendation}`,
     `Vertical: ${deal.vertical} — Stage: ${deal.stage}`,
     `Why it fits: ${deal.rationale}`,
@@ -512,6 +521,65 @@ class LiveHubSpot implements HubSpotService {
    * not a HubSpot-side property, so it isn't a tier here.
    */
   async checkDuplicate(input: DuplicateCheckInput): Promise<DuplicateMatch[]> {
+    const matches = await this.findDuplicateRecords(input);
+    return this.withExistingDeals(matches);
+  }
+
+  /**
+   * The deal already attached to a HubSpot company, or null. Vamos keeps
+   * one company ↔ one deal, so when a company somehow has several, the
+   * most recently created one is the live one.
+   */
+  private async findCompanyDeal(companyId: string): Promise<RawDeal | null> {
+    const assoc = await this.call<{ results: { toObjectId: string | number }[] }>(
+      `/crm/v4/objects/companies/${companyId}/associations/deals?limit=100`,
+    );
+    const ids = [...new Set(assoc.results.map((r) => String(r.toObjectId)))];
+    if (ids.length === 0) return null;
+    const read = await this.call<{ results: RawDeal[] }>('/crm/v3/objects/deals/batch/read', {
+      method: 'POST',
+      body: JSON.stringify({ inputs: ids.map((id) => ({ id })), properties: ['dealname', 'dealstage', 'createdate'] }),
+    });
+    const created = (d: RawDeal) => Date.parse(d.properties.createdate ?? '') || 0;
+    return [...read.results].sort((a, b) => created(b) - created(a))[0] ?? null;
+  }
+
+  /**
+   * Adds each company match's existing deal, so the reviewer sees "this
+   * company already has a deal" BEFORE choosing. Best-effort: a failed
+   * lookup shows no deal here, and the sync looks again before it
+   * creates anything (see syncCompany), so it can't cause a second deal.
+   */
+  private async withExistingDeals(matches: DuplicateMatch[]): Promise<DuplicateMatch[]> {
+    const portal = env.HUBSPOT_PORTAL_ID;
+    let stageLabels: Map<string, string> | null = null;
+    const out: DuplicateMatch[] = [];
+    for (const m of matches) {
+      if (m.recordType !== 'company') { out.push(m); continue; }
+      try {
+        const d = await this.findCompanyDeal(m.recordId);
+        if (d) {
+          stageLabels ??= new Map((await this.getPipelines().catch(() => []))
+            .flatMap((p) => p.stages.map((s) => [s.id, s.label] as const)));
+          const stageId = d.properties.dealstage ?? '';
+          out.push({
+            ...m,
+            existingDeal: {
+              id: d.id,
+              name: d.properties.dealname ?? '',
+              stage: stageLabels.get(stageId) ?? stageId,
+              url: portal ? `https://app.hubspot.com/contacts/${portal}/deal/${d.id}` : null,
+            },
+          });
+          continue;
+        }
+      } catch { /* best-effort — see above */ }
+      out.push(m);
+    }
+    return out;
+  }
+
+  private async findDuplicateRecords(input: DuplicateCheckInput): Promise<DuplicateMatch[]> {
     const portal = env.HUBSPOT_PORTAL_ID;
     const companyUrl = (id: string) => (portal ? `https://app.hubspot.com/contacts/${portal}/company/${id}` : null);
     const toMatch = (r: { id: string; properties: Record<string, string> }, matchedOn: DuplicateMatch['matchedOn']): DuplicateMatch => ({
@@ -519,6 +587,8 @@ class LiveHubSpot implements HubSpotService {
       name: r.properties.name ?? '',
       domain: r.properties.domain ?? null,
       matchedOn,
+      recordType: 'company',
+      existingDeal: null,
       url: companyUrl(r.id),
       demo: false,
     });
@@ -532,6 +602,7 @@ class LiveHubSpot implements HubSpotService {
     if (byName.results.length > 0) return byName.results.map((r) => toMatch(r, 'name'));
 
     const matches: DuplicateMatch[] = [];
+    const seenCompanies = new Set<string>();
     for (const email of (input.founderEmails ?? []).slice(0, 3)) {
       const contacts = await this.call<{ results: { id: string; properties: Record<string, string> }[] }>(
         '/crm/v3/objects/contacts/search',
@@ -545,11 +616,30 @@ class LiveHubSpot implements HubSpotService {
         },
       ).catch(() => ({ results: [] }));
       for (const r of contacts.results) {
+        // The match the reviewer acts on must be the founder's COMPANY:
+        // "Update this record" sends recordId to the companies endpoint,
+        // so a contact id there would miss and silently create a twin.
+        const companyId = await this.call<{ results: { toObjectId: string | number }[] }>(
+          `/crm/v4/objects/contacts/${r.id}/associations/companies?limit=1`,
+        ).then((a) => (a.results[0] ? String(a.results[0].toObjectId) : null)).catch(() => null);
+        const co = companyId
+          ? await this.call<{ id: string; properties: Record<string, string> }>(
+              `/crm/v3/objects/companies/${companyId}?properties=name,domain`,
+            ).catch(() => null)
+          : null;
+        if (co) {
+          if (seenCompanies.has(co.id)) continue;
+          seenCompanies.add(co.id);
+          matches.push(toMatch(co, 'founder-email'));
+          continue;
+        }
         matches.push({
           recordId: r.id,
           name: `Contact: ${`${r.properties.firstname ?? ''} ${r.properties.lastname ?? ''}`.trim() || r.properties.email} (${r.properties.email})${r.properties.company ? ` — company on record: ${r.properties.company}` : ''}`,
           domain: null,
           matchedOn: 'founder-email',
+          recordType: 'contact',
+          existingDeal: null,
           url: portal ? `https://app.hubspot.com/contacts/${portal}/contact/${r.id}` : null,
           demo: false,
         });
@@ -718,14 +808,29 @@ class LiveHubSpot implements HubSpotService {
     const dealTargetId = existingDealId;
     let dealUpdating = !!dealTargetId;
     const fullDealProps = buildDealProperties(deal, stageId, pipelineId) as Record<string, string | number | null>;
+
+    /**
+     * One deal per company (Andrew, 2026-12-02). Linking to a company that
+     * was already in HubSpot — typically from the founder form, which
+     * always creates a company AND a deal — must not add a second deal.
+     * Reuse the one it has, and leave it exactly as the team set it
+     * (stage, pipeline, name, owner): only the note and contacts are
+     * attached. A company with no deal gets one created, as before.
+     * Looked up here, at sync time, not trusted from the duplicate check.
+     */
+    const adoptedDeal = updating && !dealTargetId ? await this.findCompanyDeal(companyRes.id) : null;
+
     // Same 404-recovery reasoning as the company: a deleted-outside-Deal-Radar
     // deal recreates rather than fails the sync outright.
-    const dealRes = dealTargetId
+    const dealRes = adoptedDeal
+      ? { id: adoptedDeal.id }
+      : dealTargetId
       ? await this.call<{ id: string }>(`/crm/v3/objects/deals/${dealTargetId}`, {
           method: 'PATCH',
-          // Owner is preserve-if-set on a genuine update, same reasoning as
-          // the company — a human may have manually reassigned the deal.
-          body: JSON.stringify({ properties: { ...fullDealProps, hubspot_owner_id: undefined } }),
+          // Owner and name are preserve-if-set on a genuine update, same
+          // reasoning as the company — a human may have reassigned or
+          // renamed the deal.
+          body: JSON.stringify({ properties: { ...fullDealProps, hubspot_owner_id: undefined, dealname: undefined } }),
         }).catch(async (e: { status?: number }) => {
           if (e.status !== 404) throw e;
           dealUpdating = false;
@@ -756,18 +861,19 @@ class LiveHubSpot implements HubSpotService {
     const note = await this.call<{ id: string }>('/crm/v3/objects/notes', {
       method: 'POST',
       body: JSON.stringify({
-        properties: { hs_note_body: buildSyncNoteBody(deal, updating), hs_timestamp: new Date().toISOString() },
+        properties: { hs_note_body: buildSyncNoteBody(deal, updating, !!adoptedDeal), hs_timestamp: new Date().toISOString() },
       }),
     });
     await assoc('notes', note.id, 'companies', companyRes.id);
     await assoc('notes', note.id, 'deals', dealRes.id);
 
+    const dealAction: SyncResult['dealAction'] = adoptedDeal ? 'linked-existing' : dealUpdating ? 'updated' : 'created';
     const portal = env.HUBSPOT_PORTAL_ID;
     audit({
       provider: 'hubspot', mode: 'live',
       action: updating ? 'update-company' : 'create-company',
       subject: company.dealRadarId, outcome: 'ok',
-      detail: `Company ${companyRes.id} (${updating ? 'updated' : 'created'}), ${contactIds.length} contact(s), deal ${dealRes.id} (${dealUpdating ? 'updated' : 'created'})`,
+      detail: `Company ${companyRes.id} (${updating ? 'updated' : 'created'}), ${contactIds.length} contact(s), deal ${dealRes.id} (${dealAction === 'linked-existing' ? 'existing deal reused, left unchanged' : dealAction})`,
     });
     return {
       demo: false,
@@ -777,7 +883,10 @@ class LiveHubSpot implements HubSpotService {
       dealId: dealRes.id,
       dealUrl: portal ? `https://app.hubspot.com/contacts/${portal}/deal/${dealRes.id}` : null,
       action: updating ? 'updated' : 'created',
-      message: updating
+      dealAction,
+      message: adoptedDeal
+        ? 'HubSpot company updated and linked to its existing deal — no second deal was created, and that deal\'s stage was left as it was.'
+        : updating
         ? 'HubSpot record updated (existing explicit HubSpot field values were preserved).'
         : 'HubSpot records saved.',
     };
