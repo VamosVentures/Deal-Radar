@@ -217,7 +217,7 @@ async function performSync(parsed: CompanySyncRequest, decidedBy: string | null 
     recordStageDecision({
       companyId: parsed.company.dealRadarId,
       hubspotStage: parsed.radarStage,
-      passReason: parsed.deal.passRevisitReason ?? null,
+      passReasons: parsed.deal.passRevisitReasons ?? [],
       passNotes: parsed.deal.passRevisitNotes ?? null,
       decidedBy,
     });
@@ -309,11 +309,11 @@ hubspotRouter.post('/hubspot/deal', wrap(async (req, res) => {
   const parsedDeal = companySyncRequestFieldsSchema.shape.deal.parse(body.deal);
   // Same rule as a full sync: a Passed/Revisit stage needs a reason, and
   // a Live Deals stage never carries one.
-  if (isPassRevisitStage(body.radarStage) && !parsedDeal.passRevisitReason) {
-    res.status(422).json({ error: 'error', message: 'Choose a pass/revisit reason — it is required for a Passed/Revisit Deals Pipeline stage.' });
+  if (isPassRevisitStage(body.radarStage) && !parsedDeal.passRevisitReasons?.length) {
+    res.status(422).json({ error: 'error', message: 'Choose at least one pass/revisit reason — it is required for a Passed/Revisit Deals Pipeline stage.' });
     return;
   }
-  const deal = isPassRevisitStage(body.radarStage) ? parsedDeal : { ...parsedDeal, passRevisitReason: null, passRevisitNotes: null };
+  const deal = isPassRevisitStage(body.radarStage) ? parsedDeal : { ...parsedDeal, passRevisitReasons: null, passRevisitNotes: null };
   const svc = hubspotService();
   const { pipelineId, stageId } = resolveStage(body.radarStage);
   const result = await svc.syncCompany({

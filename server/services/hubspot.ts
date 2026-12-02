@@ -4,6 +4,7 @@ import { audit } from '../lib/guard';
 import { decrypt, encrypt, randomToken } from '../lib/crypto';
 import { fetchWithRetry } from '../lib/http';
 import {
+  joinPassRevisitReasons,
   normalizeDomain,
   type DuplicateMatch,
   type HubSpotCompanyRecord,
@@ -290,8 +291,9 @@ export function buildDealProperties(d: HubSpotDealRecord, stageId: string, pipel
     dealstage: stageId,
     hubspot_owner_id: OWNER_ID_BY_INDUSTRY[d.vertical] ?? null,
     // Vamos's own pass/revisit properties — set only for a Passed/Revisit
-    // stage (companySyncRequestSchema clears them otherwise).
-    pass_revisit_reasons: d.passRevisitReason ?? null,
+    // stage (companySyncRequestSchema clears them otherwise). A multi-select,
+    // so HubSpot takes the picked options as one ";"-joined string.
+    pass_revisit_reasons: joinPassRevisitReasons(d.passRevisitReasons),
     additional_notes_for_pass___revisit_reasons: d.passRevisitNotes || null,
   });
 }

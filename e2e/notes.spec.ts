@@ -416,14 +416,23 @@ test.describe('Internal company notes', () => {
     await expect(page.getByTestId('hubspot-modal-pass-reason')).toHaveCount(0);
     await stageSelect.selectOption('Not A Fit');
     const reasonBox = page.getByTestId('hubspot-modal-pass-reason');
-    await expect(reasonBox).toContainText('Pass/Revisit reason');
+    await expect(reasonBox).toContainText('Pass/Revisit reasons');
     await expect(reasonBox).toContainText('* Required');
-    await expect(reasonBox.getByRole('combobox')).toContainText('Founding Team');
+    // A multi-select, like HubSpot's own: one checkbox per option.
+    await expect(reasonBox.getByRole('checkbox')).toHaveCount(9);
+    await expect(reasonBox.getByRole('checkbox', { name: 'Founding Team' })).toBeVisible();
     await expect(page.getByTestId('hubspot-modal-pass-reason-missing')).toBeVisible();
 
-    await reasonBox.getByRole('combobox').selectOption('Team');
+    await reasonBox.getByRole('checkbox', { name: 'Founding Team' }).check();
+    await reasonBox.getByRole('checkbox', { name: 'Traction' }).check();
+    await expect(reasonBox.getByRole('checkbox', { checked: true })).toHaveCount(2);
     await reasonBox.getByRole('textbox').fill('Solo technical founder; revisit with a GTM hire.');
     await expect(page.getByTestId('hubspot-modal-pass-reason-missing')).toHaveCount(0);
+
+    // Unticking every reason makes it required again.
+    await reasonBox.getByRole('checkbox', { name: 'Founding Team' }).uncheck();
+    await reasonBox.getByRole('checkbox', { name: 'Traction' }).uncheck();
+    await expect(page.getByTestId('hubspot-modal-pass-reason-missing')).toBeVisible();
 
     await stageSelect.selectOption('Intro Meeting');
     await expect(page.getByTestId('hubspot-modal-pass-reason')).toHaveCount(0);

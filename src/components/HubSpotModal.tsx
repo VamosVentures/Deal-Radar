@@ -55,10 +55,13 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
   const [company, setCompany] = useState(() => companyToHubSpot(c));
   const [notes, setNotes] = useState('');
   const [radarStage, setRadarStage] = useState<RadarHubSpotStage>('To Be Reviewed');
-  const [passReason, setPassReason] = useState<PassRevisitReason | ''>('');
+  // A list, like HubSpot's own Pass/Revisit Reasons (a multi-select).
+  const [passReasons, setPassReasons] = useState<PassRevisitReason[]>([]);
   const [passNotes, setPassNotes] = useState('');
   const passStage = isPassRevisitStage(radarStage);
-  const needsPassReason = passStage && !passReason;
+  const needsPassReason = passStage && passReasons.length === 0;
+  const togglePassReason = (r: PassRevisitReason) =>
+    setPassReasons((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]));
   /**
    * Contacts come from the ENRICHED founder when research verified one,
    * and otherwise from any imported founder row that is a real person.
@@ -152,7 +155,7 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
         ...base,
         rationale: notes ? `${notes} — ${base.rationale}` : base.rationale,
         // Only for a Passed/Revisit stage; the server drops them otherwise too.
-        passRevisitReason: passStage && passReason ? passReason : null,
+        passRevisitReasons: passStage && passReasons.length > 0 ? passReasons : null,
         passRevisitNotes: passStage && passNotes.trim() ? passNotes.trim() : null,
       };
       const res = await api.hubspot.syncCompany({
@@ -360,26 +363,34 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
               </select>
             </label>
             {/*
-              HubSpot requires a pass/revisit reason (its own dropdown) plus
-              optional context whenever a deal moves into the Passed/Revisit
-              Deals Pipeline; Deal Radar asks at the same moment, sends both
-              to HubSpot's own properties, and keeps them to learn from
-              (Andrew, 2026-11-19).
+              HubSpot requires one or more pass/revisit reasons (its own
+              multi-select) plus optional context whenever a deal moves into
+              the Passed/Revisit Deals Pipeline; Deal Radar asks at the same
+              moment, sends both to HubSpot's own properties, and keeps them
+              to learn from (Andrew, 2026-11-19; multi-select 2026-12-01).
             */}
             {passStage && (
-              <div className="mt-3 grid gap-3 border-t border-line pt-3 sm:grid-cols-2" data-testid="hubspot-modal-pass-reason">
+              <div className="mt-3 grid gap-3 border-t border-line pt-3" data-testid="hubspot-modal-pass-reason">
+                <fieldset>
+                  <legend className="font-mono text-[11px] font-bold uppercase tracking-widest text-marigold">
+                    Pass/Revisit reasons <span className="text-alerta">* Required</span>
+                    <span className="ml-2 font-body text-[11px] font-normal normal-case tracking-normal text-slate-mid">Choose all that apply</span>
+                  </legend>
+                  <div className={`mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 rounded-[2px] border bg-panel px-2 py-2 sm:grid-cols-3 ${passReasons.length > 0 ? 'border-line' : 'border-alerta'}`}>
+                    {PASS_REVISIT_REASONS.map((r) => (
+                      <label key={r.value} className="flex cursor-pointer items-center gap-1.5 font-body text-xs text-ink">
+                        <input
+                          type="checkbox"
+                          checked={passReasons.includes(r.value)}
+                          onChange={() => togglePassReason(r.value)}
+                          className="accent-verde"
+                        />
+                        {r.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
                 <label className="block font-mono text-[11px] font-bold uppercase tracking-widest text-marigold">
-                  Pass/Revisit reason <span className="text-alerta">* Required</span>
-                  <select
-                    value={passReason}
-                    onChange={(e) => setPassReason(e.target.value as PassRevisitReason | '')}
-                    className={`mt-1.5 block w-full rounded-[2px] border bg-panel px-2 py-1.5 font-body text-xs font-normal normal-case tracking-normal text-ink ${passReason ? 'border-line' : 'border-alerta'}`}
-                  >
-                    <option value="">— choose a reason —</option>
-                    {PASS_REVISIT_REASONS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                  </select>
-                </label>
-                <label className="block font-mono text-[11px] font-bold uppercase tracking-widest text-marigold sm:col-span-2">
                   Additional notes for pass/revisit reason
                   <textarea
                     value={passNotes}
@@ -412,7 +423,7 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
           <footer className="flex items-center justify-end gap-2 border-t border-line pt-3">
             <button className={btnGhost} onClick={close} data-testid="hubspot-modal-cancel">Cancel</button>
             {needsPassReason && (
-              <span className="mr-auto text-[11px] text-alerta" data-testid="hubspot-modal-pass-reason-missing">Choose a pass/revisit reason first.</span>
+              <span className="mr-auto text-[11px] text-alerta" data-testid="hubspot-modal-pass-reason-missing">Choose at least one pass/revisit reason first.</span>
             )}
             <button className={btnPrimary} onClick={runDuplicateCheck} disabled={busy || !company.name.trim() || hubspotNotConnected || needsPassReason}>
               {busy ? 'Checking for duplicates…' : 'Check duplicates & add to HubSpot'}
