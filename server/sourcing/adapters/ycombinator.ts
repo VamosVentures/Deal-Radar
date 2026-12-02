@@ -5,6 +5,7 @@ import { readJson, validateExternal, validateLeads } from '../validate';
 import { classifyFromTaxonomy } from '../classify';
 import { resolveQueryTerm } from '../verticalQueries';
 import { resolveCityState } from '../../enrichment/companyFacts';
+import { classifyLocation } from '../../../shared/geography';
 import type { AdapterOutcome, SourceAdapter } from '../types';
 
 /**
@@ -108,8 +109,16 @@ function splitLocation(loc?: string | null): { city?: string; state?: string } {
   if (!loc) return {};
   const resolved = resolveCityState(loc);
   if (!resolved) return {};
+  // A non-US city keeps its country ("São Paulo, Brazil", not "São Paulo"):
+  // the country is what decides eligibility — LatAm yes, elsewhere no —
+  // and dropping it turned a known foreign location into an unknown one.
+  const country = resolved.state ? null : classifyLocation(loc);
+  if (country && country.region !== 'us' && fold(country.place) !== fold(resolved.city)) {
+    return { city: `${resolved.city}, ${country.place}` };
+  }
   return { city: resolved.city, state: resolved.state ?? undefined };
 }
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export const ycAdapter: SourceAdapter = {
   id: 'yc',

@@ -1,6 +1,8 @@
 import type { DiscoveryCandidate, DiscoveryQuery } from '../../shared/discovery';
 import { normalizeVerticalId, PREFERRED_STATES } from '../../src/data/taxonomy';
 import { checkEntityType } from './classify';
+import { excludedSectorIn } from '../../shared/excludedSectors';
+import { classifyLocation, describesLatAmFocus } from '../../shared/geography';
 
 /**
  * Stage 1 of the sourcing funnel: THESIS ELIGIBILITY.
@@ -38,7 +40,8 @@ export type ThesisRejectionCode =
   | 'outside-approved-vertical'
   | 'inactive'
   | 'duplicate'
-  | 'source-credibility';
+  | 'source-credibility'
+  | 'excluded-sector';
 
 export interface ThesisCheck {
   code: ThesisRejectionCode;
@@ -180,6 +183,27 @@ export function evaluateThesisEligibility(c: DiscoveryCandidate, q: DiscoveryQue
     passed.push('excluded-business-type');
   }
 
+  // ── Excluded sectors (Andrew, 2026-12-01) ──────────────────────
+  // PropTech, EdTech, CPG, Media, Travel — read from what the company
+  // says it IS (name, pitch, its own category labels), not from evidence
+  // claims, which can describe customers or a news story's other parties.
+  // See shared/excludedSectors.ts for what counts.
+  const ownDescription = [
+    c.companyName,
+    c.pitch !== 'Unknown' ? c.pitch : '',
+    c.subcategory !== 'Unknown' ? c.subcategory : '',
+  ].filter(Boolean).join(' \n ');
+  const sector = excludedSectorIn(ownDescription);
+  if (sector) {
+    rejections.push({
+      code: 'excluded-sector',
+      evidence: sector.evidence,
+      reason: `${sector.sector} is a sector Vamos does not invest in.`,
+    });
+  } else {
+    passed.push('excluded-sector');
+  }
+
   // ── Stage: past the stage the firm leads? ──────────────────────
   const mature = MATURE_STAGE_PATTERNS.find((p) => p.pattern.test(text));
   if (mature) {
@@ -195,8 +219,23 @@ export function evaluateThesisEligibility(c: DiscoveryCandidate, q: DiscoveryQue
   }
 
   // ── Geography ──────────────────────────────────────────────────
+  // Country first: US companies and LatAm-focused companies are eligible,
+  // other non-US companies are not (Andrew, 2026-12-01). Only a location
+  // that NAMES a country counts as evidence; an unrecognised place is
+  // unknown, and unknown never rejects. A company that describes its own
+  // market as Latin America is LatAm-focused wherever its office is.
+  const country = classifyLocation(c.hqCity !== 'Unknown' ? c.hqCity : null);
   const states = inScopeStates(q);
-  if (!states) {
+  if (country?.region === 'other' && !describesLatAmFocus(ownDescription)) {
+    rejections.push({
+      code: 'outside-geography',
+      evidence: c.hqCity,
+      reason: `Located in ${country.place} — outside the US and Latin America, so not eligible.`,
+    });
+  } else if (country?.region === 'latam') {
+    // Eligible, and a US state list cannot apply to it.
+    passed.push('outside-geography');
+  } else if (!states) {
     passed.push('outside-geography');
   } else if (c.hqState === 'Unknown') {
     undetermined.push('outside-geography');

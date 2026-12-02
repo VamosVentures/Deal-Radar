@@ -207,7 +207,7 @@ describe('history and scoring behaviour', () => {
       .all('tr-1') as { id: number; score: number; version: string }[];
     expect(after.length).toBe(before.length + 1);
     expect(after[0]).toEqual(before[0]);            // untouched
-    expect(after[after.length - 1].version).toMatch(/^v4\.1/);
+    expect(after[after.length - 1].version).toMatch(/^v4\.2/);
   });
 
   it('stamps the traction-review timestamp separately from generic review', () => {
@@ -298,7 +298,7 @@ describe('history and scoring behaviour', () => {
     const statusRow = getDb().prepare('SELECT review_status FROM companies WHERE id = ?').get('tr-1') as { review_status: string | null };
     expect(statusRow.review_status).toBeNull();
     expect((getDb().prepare('SELECT COUNT(*) AS n FROM hubspot_sync_history').get() as { n: number }).n).toBe(0);
-    expect(s.version).toMatch(/^v4\.1/);
+    expect(s.version).toMatch(/^v4\.2/);
   });
 
   it('leaves the rubric itself untouched', () => {

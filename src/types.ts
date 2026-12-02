@@ -44,7 +44,13 @@ export type Stage =
   | 'Early-stage — round not publicly disclosed'
   | 'Stage conflict — manual review required';
 
-export type PolicyFlag = 'defi-adjacent' | 'hardware-heavy' | 'outside-thesis';
+/**
+ * The first three are stored on the company row. The last two are never
+ * stored: the Fit Score computes them from the record every time
+ * (src/lib/scoring.ts), so they appear on companies already in the Radar
+ * and on reviewer imports without any data migration.
+ */
+export type PolicyFlag = 'defi-adjacent' | 'hardware-heavy' | 'outside-thesis' | 'excluded-sector' | 'outside-geography';
 
 /**
  * Demographic indicators are ONLY recorded when self-identified by the

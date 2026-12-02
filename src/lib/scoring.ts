@@ -1,5 +1,7 @@
 import type { Company, FitScore, PolicyFlag, ScoreComponent } from '../types';
 import { PREFERRED_STATES, verticalById } from '../data/taxonomy';
+import { excludedSectorIn } from '../../shared/excludedSectors';
+import { classifyLocation } from '../../shared/geography';
 
 /**
  * VamosVentures Fit Score — repeatable 100-point weighted model, displayed as
@@ -48,7 +50,14 @@ import { PREFERRED_STATES, verticalById } from '../data/taxonomy';
  * never silently zero a score.
  */
 
-export const SCORING_VERSION = 'v4.1 (2026-08, evidence-gated provisional)';
+/**
+ * v4.2 (2026-12-01): calibrated against the team's own HubSpot decisions
+ * (1,462 companies, 2025+; Andrew approved each change): stage points
+ * follow how often the team actually moves a stage forward, a stated solo
+ * founder earns nothing, a Delaware-only location earns nothing, LatAm is
+ * eligible, other non-US is not, and five sectors are excluded.
+ */
+export const SCORING_VERSION = 'v4.2 (2026-12, calibrated on HubSpot decisions)';
 
 /**
  * When a score may be presented as FULLY ASSESSED.
@@ -115,10 +124,15 @@ const DAY = 86_400_000;
 const STAGE_POINTS: Record<Company['stage'], number> = {
   'Seed': 15,
   'Pre-seed': 12,
-  'Series A': 9,
-  'Stealth': 7,
+  // v4.2: the team moves Series A companies forward about as often as
+  // Seed (60% vs 59% in HubSpot, 2025+), so Series A now outranks
+  // Pre-seed; it used to score below it (9 vs 12).
+  'Series A': 11,
+  'Stealth': 5,
   // Researched results. These are findings, not gaps, so they score.
-  'Pre-launch': 11,
+  // Pre-launch was 11 — above Series A — though a company with no product
+  // in market is the one the team moves forward least often.
+  'Pre-launch': 6,
   'Bootstrapped': 8,
   'Grant-funded': 8,
   // The company is early and no source names the round. Scored between
@@ -150,9 +164,44 @@ const EXCEPTION_MESSAGES: Record<PolicyFlag, string> = {
     'Hardware-heavy business model sits outside the firm’s standard software-first thesis. Requires explicit partner sign-off.',
   'outside-thesis':
     'Flagged as outside the firm’s stated sectors despite a taxonomy vertical being on record. Needs partner review.',
+  // The two below are computed, never stored; scoreCompany replaces these
+  // generic texts with one naming the sector or country it found.
+  'excluded-sector':
+    'In a sector Vamos does not invest in (PropTech, EdTech, CPG, Media or Travel). Kept and flagged rather than removed — confirm before spending time on it.',
+  'outside-geography':
+    'Located outside the US and Latin America, which the firm does not invest in. Kept and flagged rather than removed — confirm the location before spending time on it.',
 };
 
+/** What the company says it is — the text the excluded-sector rule reads. */
+function ownDescription(c: Company): string {
+  return [c.name, c.oneLiner, c.subcategory].filter(Boolean).join(' \n ');
+}
+
+/**
+ * The record's country, when its location names one. Only consulted when
+ * no US state is on record ('??'), which is how a foreign location is
+ * stored — "São Paulo, Brazil" keeps its country in the city field.
+ */
+function countryOf(c: Company) {
+  return c.state === '??' || !c.state ? classifyLocation(c.city) : null;
+}
+
+/**
+ * Delaware is where most startups INCORPORATE, so a Delaware location is
+ * usually a Form D's registered-agent address, not where the team works.
+ * In HubSpot, Delaware-listed companies moved forward 27% of the time
+ * against 47% overall.
+ */
+const REGISTERED_AGENT_STATE = 'DE';
+
 function thesisFit(c: Company): ScoreComponent {
+  const excluded = excludedSectorIn(ownDescription(c));
+  if (excluded) {
+    return {
+      key: 'thesis', about: 'company', label: 'Thesis / vertical fit', points: 0, max: 20, assessable: true,
+      rationale: `Excluded sector: ${excluded.sector} ("${excluded.evidence}"). Vamos does not invest in PropTech, EdTech, CPG, Media or Travel, so this scores no thesis points. Flagged, not removed — if the description is wrong, correct it and the score recovers.`,
+    };
+  }
   const v = verticalById(c.vertical);
   const sub = v.subcategories.find((s) => s.name === c.subcategory);
   let points: number;
@@ -201,7 +250,7 @@ function stageFit(c: Company): ScoreComponent {
       : c.stage === 'Pre-seed'
         ? 'Pre-seed is in focus; earlier than the sweet spot.'
         : c.stage === 'Series A'
-          ? 'Series A is in range but latest stage the firm leads.'
+          ? 'Series A is in range — the team moves Series A companies forward about as often as Seed.'
           : c.stage === 'Stealth'
             ? 'Stealth — the company is operating in stealth.'
             : c.stage === 'Early-stage — round not publicly disclosed'
@@ -213,7 +262,7 @@ function stageFit(c: Company): ScoreComponent {
                   : c.stage === 'Grant-funded'
                     ? 'Grant-funded — non-dilutive funding on record, no equity round.'
                     : c.stage === 'Pre-launch'
-                      ? 'Pre-launch — earlier than the sweet spot but squarely in scope.'
+                      ? 'Pre-launch — in scope, but earlier than the companies the team usually moves forward.'
                       : c.stage === 'Stage conflict — manual review required'
                         ? 'Sources disagree on the round, so the stage is excluded from the score until a reviewer settles it.'
                         : 'Stage is not on record, so this component is excluded from the score rather than scored low — an unrecorded stage is a gap in our data, not evidence that the company is early. Confirm the stage during review.';
@@ -292,13 +341,26 @@ function tractionSignal(c: Company): ScoreComponent {
  * Experience points come only from analyst-recorded background text —
  * nothing is inferred from names, photos, schools, or networks.
  */
+/**
+ * A solo founder is only scored as one when the record SAYS so — a team
+ * size of 1, or a description calling the founder the solo/sole/only
+ * founder. One founder on record is otherwise just as likely to be the
+ * one we found first, and a partial list is a gap, not a finding.
+ */
+function statedSoloFounder(c: Company): boolean {
+  if (c.teamSize === 1) return true;
+  const text = [c.oneLiner, ...c.founders.flatMap((f) => [f.role, f.background ?? ''])].join(' ');
+  return /\b(?:solo|sole|single|only) (?:co-?)?founder\b/i.test(text);
+}
+
 function founderSignal(c: Company): ScoreComponent {
   const n = c.founders.length;
   const parts: string[] = [];
   let points = 0;
 
   if (n >= 2 && n <= 5) { points += 4; parts.push(`${n} founders (ideal range 2–5)`); }
-  else if (n === 1) { points += 1; parts.push('solo founder (lower input, never a rejection)'); }
+  else if (n === 1 && statedSoloFounder(c)) { parts.push('solo founder on record (0 points — the team moves solo-founder companies forward less often; never a rejection)'); }
+  else if (n === 1) { points += 1; parts.push('one founder on record — may not be the whole team'); }
   else if (n > 5) { points += 1; parts.push(`${n} founders (above ideal range, never a rejection)`); }
   else { parts.push('no founders on record'); }
 
@@ -338,6 +400,26 @@ function founderSignal(c: Company): ScoreComponent {
 }
 
 function geography(c: Company): ScoreComponent {
+  const base = { key: 'geo', about: 'company', label: 'Geography', max: 10 } as const;
+  if (c.state === REGISTERED_AGENT_STATE) {
+    return {
+      ...base, points: 0, assessable: true,
+      rationale: 'Delaware on record — usually the incorporation or registered-agent address, not where the team works. Scored 0 until the real location is recorded; correct the state and the score updates.',
+    };
+  }
+  const country = countryOf(c);
+  if (country?.region === 'latam') {
+    return {
+      ...base, points: 4, assessable: true,
+      rationale: `${c.city} — Latin America. LatAm-focused companies are eligible; scored like a US state outside the preferred list.`,
+    };
+  }
+  if (country?.region === 'other') {
+    return {
+      ...base, points: 0, assessable: true,
+      rationale: `${c.city} — outside the US and Latin America, which the firm does not invest in. Flagged for review.`,
+    };
+  }
   const preferred = PREFERRED_STATES.includes(c.state);
   const unknown = c.state === '??';
   return {
@@ -537,6 +619,23 @@ export function scoreCompany(c: Company, today: Date = new Date()): FitScore {
     : null;
 
   const exceptions = c.flags.map((flag) => ({ flag, message: EXCEPTION_MESSAGES[flag] }));
+  // Computed every time, never stored, so they reach companies already in
+  // the Radar and reviewer imports (automatic sourcing rejects them
+  // outright — server/sourcing/thesisFilter.ts).
+  const sector = excludedSectorIn(ownDescription(c));
+  if (sector) {
+    exceptions.push({
+      flag: 'excluded-sector',
+      message: `Excluded sector: ${sector.sector} — the description says "${sector.evidence}". Vamos does not invest in PropTech, EdTech, CPG, Media or Travel. Kept and flagged rather than removed.`,
+    });
+  }
+  const country = countryOf(c);
+  if (country?.region === 'other') {
+    exceptions.push({
+      flag: 'outside-geography',
+      message: `Located in ${country.place} — outside the US and Latin America, which the firm does not invest in. Kept and flagged rather than removed; correct the location if it is wrong.`,
+    });
+  }
   const confidence = evidenceConfidence(c, today);
 
   // Rank only over components that were actually judged — "weakest:
@@ -568,4 +667,6 @@ export function scoreCompany(c: Company, today: Date = new Date()): FitScore {
 export const flagLabel = (f: PolicyFlag): string =>
   f === 'defi-adjacent' ? 'DeFi / blockchain exception'
   : f === 'hardware-heavy' ? 'Hardware-heavy'
+  : f === 'excluded-sector' ? 'Excluded sector'
+  : f === 'outside-geography' ? 'Outside US / LatAm'
   : 'Outside core thesis';
