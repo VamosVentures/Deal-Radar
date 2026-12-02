@@ -129,6 +129,24 @@ const INACTIVE_PATTERNS: { pattern: RegExp; label: string }[] = [
   { pattern: /\bstatus:\s*inactive\b/i, label: 'source marked inactive' },
 ];
 
+/**
+ * The first pattern of each kind that the text matches, with the words
+ * that matched — shared with the intake fit screen
+ * (server/services/intakeScreening.ts), which applies the same
+ * positive-evidence rules to companies from forwarded emails and files.
+ */
+export interface PatternHit { label: string; evidence: string }
+function firstHit(list: { pattern: RegExp; label: string }[], text: string): PatternHit | null {
+  for (const p of list) {
+    const m = text.match(p.pattern);
+    if (m) return { label: p.label, evidence: m[0] };
+  }
+  return null;
+}
+export const excludedBusinessIn = (text: string): PatternHit | null => firstHit(EXCLUDED_BUSINESS_PATTERNS, text);
+export const matureStageIn = (text: string): PatternHit | null => firstHit(MATURE_STAGE_PATTERNS, text);
+export const inactiveIn = (text: string): PatternHit | null => firstHit(INACTIVE_PATTERNS, text);
+
 /** Every text field a source actually published for this candidate, concatenated once. */
 function publishedText(c: DiscoveryCandidate): string {
   return [

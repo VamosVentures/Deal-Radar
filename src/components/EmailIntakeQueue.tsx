@@ -36,6 +36,11 @@ function Field({ label, missing, children }: { label: string; missing: boolean; 
   );
 }
 
+/** The fit screen flagged this candidate as a possible poor fit (server/services/intakeScreening.ts). */
+function isFlagged(c: EmailIntakeCandidate): boolean {
+  return c.screening?.flagged === true;
+}
+
 function verticalName(id: string): string {
   return VERTICAL_OPTIONS.find((v) => v.id === id)?.name ?? '';
 }
@@ -119,8 +124,27 @@ export function EmailIntakeQueue({ refreshKey = 0 }: { refreshKey?: number }) {
         `Approved ${r.approved} compan${r.approved === 1 ? 'y' : 'ies'}`
         + (r.possibleDuplicates > 0 ? ` (${r.possibleDuplicates} flagged as possible duplicates for review)` : '')
         + '. Founder, stage and sector are being researched in the background.'
-        + (r.notApproved.length > 0 ? ` ${r.notApproved.length} still need${r.notApproved.length === 1 ? 's' : ''} a field filled in: ${r.notApproved.map((n) => n.name).join(', ')}.` : ''),
+        + (r.notApproved.length > 0 ? ` ${r.notApproved.length} still need${r.notApproved.length === 1 ? 's' : ''} a field filled in: ${r.notApproved.map((n) => n.name).join(', ')}.` : '')
+        + ((r.heldAsPoorFit ?? []).length > 0 ? ` Held back as a possible poor fit: ${r.heldAsPoorFit.map((n) => n.name).join(', ')}.` : ''),
       );
+      load();
+    } catch (e) {
+      setError(e as ApiError);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function discardAllFlagged(batchId: string, flagged: EmailIntakeCandidate[]) {
+    const names = flagged.map((c) => drafts[c.id]?.name || String(c.extracted.name ?? '(unnamed)'));
+    const n = flagged.length;
+    if (!window.confirm(`Discard ${n} compan${n === 1 ? 'y' : 'ies'} flagged as a possible poor fit?\n\n${names.join(', ')}\n\nThey will not be added to the Deal Radar.`)) return;
+    setBusy(`discard-${batchId}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await api.emailIntake.discardFlagged(batchId);
+      setNotice(`Discarded ${r.discarded} possible poor fit${r.discarded === 1 ? '' : 's'}: ${r.names.join(', ')}.`);
       load();
     } catch (e) {
       setError(e as ApiError);
@@ -181,6 +205,29 @@ export function EmailIntakeQueue({ refreshKey = 0 }: { refreshKey?: number }) {
         {identity.labels.join(' · ')} (from file)
       </span>
     );
+    const flagged = isFlagged(c);
+    const concerns = c.screening?.concerns ?? [];
+    const fitChip = flagged && (
+      <span
+        className="rounded-[2px] border border-alerta/60 bg-alerta-soft px-1.5 py-0.5 font-mono text-[9px] uppercase text-alerta"
+        data-testid="intake-poor-fit"
+        title={concerns.map((x) => `${x.label}: ${x.reason}`).join('\n')}
+      >
+        Possible poor fit
+      </span>
+    );
+    const concernList = flagged && (
+      <ul className="mt-1 space-y-0.5" data-testid="intake-fit-concerns">
+        {concerns.map((x) => (
+          <li key={x.code} className="text-[10px] leading-snug text-alerta">
+            <span className="font-semibold">{x.label}</span>: {x.reason}
+            {x.evidence && <span className="text-slate-mid"> &ldquo;{x.evidence}&rdquo;</span>}
+            <span className="text-slate-mid"> ({x.by === 'claude' ? 'Claude' : 'thesis rules'})</span>
+          </li>
+        ))}
+      </ul>
+    );
+    const approveLabel = flagged ? 'Approve anyway' : 'Approve';
     const status = missing.size > 0 ? (
       <span className="rounded-[2px] border border-alerta/40 bg-alerta-soft px-1.5 py-0.5 font-mono text-[9px] uppercase text-alerta">
         {missing.size} required field{missing.size === 1 ? '' : 's'} missing
@@ -198,18 +245,20 @@ export function EmailIntakeQueue({ refreshKey = 0 }: { refreshKey?: number }) {
           {rows && <span className="font-mono text-[9px] uppercase text-slate-mid">{rows}</span>}
           <span className="text-[11px] text-ink">{verticalName(d.vertical) || <span className="text-alerta">no vertical</span>}{d.subcategory ? ` · ${d.subcategory}` : ''}</span>
           {identityChip}
+          {fitChip}
           {status}
           {(claudeReason || fallbackReason) && (
             <span className="basis-full text-[10px] text-marigold">{claudeReason ?? fallbackReason}</span>
           )}
+          {concernList && <span className="basis-full">{concernList}</span>}
           <span className="flex gap-2">
             <button type="button" className={btnGhost} disabled={disabled} onClick={() => setExpanded((x) => ({ ...x, [c.id]: true }))}>Edit</button>
             <button
               type="button" className={btnPrimary} disabled={disabled || missing.size > 0}
-              title={missing.size > 0 ? 'Open Edit and fill in the missing fields first' : 'Creates the company'}
+              title={missing.size > 0 ? 'Open Edit and fill in the missing fields first' : flagged ? 'Flagged as a possible poor fit — approving creates the company anyway' : 'Creates the company'}
               onClick={() => void approve(c)}
             >
-              Approve
+              {approveLabel}
             </button>
             <button type="button" className={btnGhost} disabled={disabled} onClick={() => void discard(c)}>Discard</button>
           </span>
@@ -223,10 +272,12 @@ export function EmailIntakeQueue({ refreshKey = 0 }: { refreshKey?: number }) {
           <span className="font-display text-sm font-bold text-ink">{d.name || '(unnamed)'}</span>
           {rows && <span className="font-mono text-[9px] uppercase text-slate-mid">{rows}</span>}
           {identityChip}
+          {fitChip}
           {status}
           {compact && (
             <button type="button" className={btnGhost} onClick={() => setExpanded((x) => ({ ...x, [c.id]: false }))}>Collapse</button>
           )}
+          {concernList && <div className="basis-full">{concernList}</div>}
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -342,10 +393,10 @@ export function EmailIntakeQueue({ refreshKey = 0 }: { refreshKey?: number }) {
           <button type="button" className={btnGhost} disabled={disabled} onClick={() => void save(c)}>Save changes</button>
           <button
             type="button" className={btnPrimary} disabled={disabled || missing.size > 0}
-            title={missing.size > 0 ? 'Fill in the name, vertical, and who forwarded it first' : 'Saves your edits and creates the company'}
+            title={missing.size > 0 ? 'Fill in the name, vertical, and who forwarded it first' : flagged ? 'Flagged as a possible poor fit — saves your edits and creates the company anyway' : 'Saves your edits and creates the company'}
             onClick={() => void approve(c)}
           >
-            Approve
+            {approveLabel}
           </button>
           <button type="button" className={btnGhost} disabled={disabled} onClick={() => void discard(c)}>Discard</button>
         </div>
@@ -364,14 +415,18 @@ export function EmailIntakeQueue({ refreshKey = 0 }: { refreshKey?: number }) {
         approve, each needs a name, a vertical, and where it came from (filled in automatically for files) — anything
         else left blank is recorded as Missing and can be filled in later. Approving starts background research for
         founder, stage and sector automatically (the same no-AI pass as &ldquo;Research now&rdquo;). Discard anything
-        not worth pursuing.
+        not worth pursuing. Companies the email or file shows are probably not a Vamos fit (excluded sector, past
+        Series A, outside the US and Latin America, a services business, not a startup) are flagged with the reason,
+        listed under &ldquo;Possible poor fit&rdquo;, and never included in &ldquo;Approve all&rdquo;.
       </p>
       {notice && <p className="mb-2 text-[11px] text-slate-mid">{notice}</p>}
       {error && <div className="mb-2"><ErrorNote message={error.message} issues={error.issues} /></div>}
 
       <div className="space-y-6">
         {groups.map((g) => {
-          const ready = g.candidates.filter((c) => draftBlockers(drafts[c.id] ?? draftFor(c)).length === 0).length;
+          const fits = g.candidates.filter((c) => !isFlagged(c));
+          const flagged = g.candidates.filter(isFlagged);
+          const ready = fits.filter((c) => draftBlockers(drafts[c.id] ?? draftFor(c)).length === 0).length;
           const compact = g.candidates.length > COMPACT_ABOVE;
           return (
             <div key={g.batchId} data-testid="intake-batch">
@@ -380,21 +435,43 @@ export function EmailIntakeQueue({ refreshKey = 0 }: { refreshKey?: number }) {
                   {g.source === 'file' ? <>From file <span className="font-mono text-[11px]">{g.fileName}</span></> : 'From a forwarded email'}
                 </span>
                 <span className="font-mono text-[9px] uppercase text-slate-mid">
-                  {g.candidates.length} pending · {ready} ready
+                  {g.candidates.length} pending · {ready} ready{flagged.length > 0 ? ` · ${flagged.length} possible poor fit` : ''}
                 </span>
                 {ready > 1 && (
                   <button
                     type="button" className={btnPrimary} disabled={busy !== null}
-                    title="Approves every company in this group that has a name, a vertical and a source. The rest stay here."
+                    title="Approves every company in this group that has a name, a vertical and a source and is not flagged as a possible poor fit. The rest stay here."
                     onClick={() => void approveAllReady(g.batchId, g.candidates)}
                   >
                     {busy === g.batchId ? 'Approving…' : `Approve all ${ready} ready`}
                   </button>
                 )}
+                {flagged.length > 0 && (
+                  <button
+                    type="button" className={btnGhost} disabled={busy !== null}
+                    title="Discards every company in this group flagged as a possible poor fit. Nothing else is touched."
+                    onClick={() => void discardAllFlagged(g.batchId, flagged)}
+                    data-testid="intake-discard-flagged"
+                  >
+                    {busy === `discard-${g.batchId}` ? 'Discarding…' : `Discard all ${flagged.length} flagged`}
+                  </button>
+                )}
               </div>
-              <ul className={compact ? 'space-y-1.5' : 'space-y-4'}>
-                {g.candidates.map((c) => card(c, compact))}
-              </ul>
+              {fits.length > 0 && (
+                <ul className={compact ? 'space-y-1.5' : 'space-y-4'}>
+                  {fits.map((c) => card(c, compact))}
+                </ul>
+              )}
+              {flagged.length > 0 && (
+                <div className="mt-4" data-testid="intake-flagged-group">
+                  <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-alerta">
+                    Possible poor fit · {flagged.length} — held back from Approve all
+                  </p>
+                  <ul className={compact ? 'space-y-1.5' : 'space-y-4'}>
+                    {flagged.map((c) => card(c, compact))}
+                  </ul>
+                </div>
+              )}
             </div>
           );
         })}

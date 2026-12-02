@@ -30,7 +30,50 @@ export const VERTICAL_DEFINITIONS = VERTICALS
   .map((v) => `- ${v.id} (${v.name}): ${v.description} Subcategories: ${v.subcategories.map((s) => s.name).join('; ')}.`)
   .join('\n');
 
-export const EMAIL_INTAKE_PROMPT = `You are helping an early-stage venture team (Vamos Ventures) turn a forwarded
+/**
+ * The fit-screening instructions shared by the email and spreadsheet
+ * prompts. Andrew submits whole emails and files, including companies that
+ * are not Vamos deals; Claude still lists every company, but reports
+ * `fitConcerns`, each with a verbatim excerpt, when the text gives
+ * positive evidence of a poor fit. The server keeps only well-formed
+ * concerns and adds its own rule-based ones (server/services/intakeScreening.ts);
+ * a flagged company is held out of "Approve all ready". The codes must match
+ * FIT_CONCERN_CODES there.
+ */
+export function fitScreeningInstructions(source: 'email' | 'rows'): string {
+  const the = source === 'email' ? 'the email gives' : 'the rows give';
+  return `Fit screening. The person who sent this pastes it whole, including
+companies that are NOT a fit for Vamos. Vamos invests in startups that are
+US-based or focused on Latin America, at pre-seed, seed or Series A, in the
+five verticals below. Vamos does not invest in PropTech, EdTech, CPG
+(consumer packaged goods, DTC consumer brands), Media, or Travel.
+
+Still list EVERY company (the team makes the call), but for each one add
+"fitConcerns" when ${the} POSITIVE evidence it is not a fit:
+- excluded-sector: the company itself is a PropTech, EdTech, CPG, Media or
+  Travel business (selling software TO such companies does not count for
+  CPG or Media)
+- past-target-stage: Series B or later, a round of $100M or more, a
+  billion-dollar valuation, public, or acquired
+- outside-geography: based outside the US and not focused on Latin America
+- services-business: an agency, consultancy, dev shop, or staffing firm
+- inactive: shut down or no longer operating
+- no-matching-vertical: what it does fits none of the five verticals (still
+  propose the closest vertical, and say so in verticalReason)
+- not-a-startup: not an investable startup, e.g. an investor or fund, an
+  accelerator, an event, a nonprofit, a government program, or a large
+  established company
+
+Never raise a concern because something is NOT stated: a missing stage,
+location or sector is not a concern. Omit "fitConcerns" entirely when there
+are none.`;
+}
+
+export const FIT_CONCERNS_FIELD = `"fitConcerns": [
+        { "concern": "one of: excluded-sector, past-target-stage, outside-geography, services-business, inactive, no-matching-vertical, not-a-startup (see Fit screening below)", "evidence": "a short excerpt copied verbatim that shows it", "reason": "one short sentence" }
+      ]`;
+
+export const EMAIL_INTAKE_PROMPT =`You are helping an early-stage venture team (Vamos Ventures) turn a forwarded
 deal-flow email into structured records for their pipeline tool.
 
 I'm going to paste the text of an email below. It may describe one company
@@ -58,7 +101,7 @@ Respond with ONLY a JSON object, no other text, shaped exactly like this:
       "verticalReason": "one short sentence on why you chose that vertical, citing what the email says the company does",
       "subcategory": "copied EXACTLY from the Subcategories list of the vertical you chose (see the definitions below) — the closest fit for what the company does. Never write your own category name. Omit if you omitted vertical or none of that vertical's subcategories fits",
       "stage": "one of: Pre-seed, Seed, Series A, Stealth, Unknown — only if stated",
-      "city": "string, if stated",
+      "city": "string, if stated — include the country when the email names one outside the US, e.g. 'London, United Kingdom'",
       "state": "two-letter state abbreviation, if stated",
       "website": "the company's URL, if stated",
       "foundedYear": "a number, if stated",
@@ -68,7 +111,8 @@ Respond with ONLY a JSON object, no other text, shaped exactly like this:
       ],
       "raising": "a short description of what round/amount they're raising, if stated",
       "accelerator": "an accelerator/program name, if stated",
-      "quote": "a short excerpt (1-2 sentences), copied verbatim from the email, that best supports why this company is worth looking at — this becomes the sourced evidence for the record"
+      "quote": "a short excerpt (1-2 sentences), copied verbatim from the email, that best supports why this company is worth looking at — this becomes the sourced evidence for the record",
+      ${FIT_CONCERNS_FIELD}
     }
   ]
 }
@@ -76,14 +120,17 @@ Respond with ONLY a JSON object, no other text, shaped exactly like this:
 Vertical definitions (use the id before the parentheses):
 ${VERTICAL_DEFINITIONS}
 
+${fitScreeningInstructions('email')}
+
 Omit any other field above that the email doesn't actually state — do not
 include it with a null, empty, or placeholder value. If the email names no
 companies at all, respond with {"candidates": []}.
 
-Do NOT include a traction rating, score, or judgment of any kind (e.g. no
-"traction level" out of 10) — that is a deliberate analyst judgment made by
-a human reviewer afterward, never an AI inference. Reporting facts the
-email states (like the quote above) is fine; RATING them is not your job.
+Do NOT include a traction rating, score, or any other judgment beyond
+"vertical" and "fitConcerns" (e.g. no "traction level" out of 10) — rating
+a company is a deliberate analyst judgment made by a human reviewer
+afterward, never an AI inference. Reporting facts the email states (like
+the quote above) is fine; RATING them is not your job.
 
 Here is the email:
 
