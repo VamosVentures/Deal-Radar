@@ -39,6 +39,16 @@ import type { VerticalId } from '../../src/types';
 
 type SourceTerms = Partial<Record<DiscoverySourceId, string[]>>;
 
+/**
+ * The sources that actually SEARCH with these terms — each runs once per
+ * term (server/sourcing/index.ts runEachTerm). The funding-news and
+ * investor-news lists below are NOT used by those adapters: they read
+ * whole news feeds, and the vertical classifier and thesis filter decide
+ * what is kept. Filtering headlines by these exact phrases would match
+ * almost nothing, so they are kept only as a record of intent.
+ */
+export const TERM_DRIVEN_SOURCES: DiscoverySourceId[] = ['yc', 'research', 'grants', 'github'];
+
 /*
  * 2026-12-01, from the team's own HubSpot decisions (Andrew approved):
  *   - Health: dropped the FDA-clearance and point-of-care-device terms
