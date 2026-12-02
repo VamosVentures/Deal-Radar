@@ -250,7 +250,10 @@ describe('the official Vamos rubric is unchanged', () => {
     // removes companies from High-Fit. The stored-score re-scoring
     // workflow keys off this string, so it has to move when behaviour
     // does.
-    expect(SCORING_VERSION).toBe('v4.1 (2026-08, evidence-gated provisional)');
+    // v4.1 → v4.2 (2026-12-01): stage points, solo founder, Delaware,
+    // LatAm/non-US and excluded sectors, calibrated on HubSpot decisions.
+    // Component weights and the 8.0 threshold are unchanged.
+    expect(SCORING_VERSION).toBe('v4.2 (2026-12, calibrated on HubSpot decisions)');
   });
 
   it('the provisional gate can only demote, never promote', () => {

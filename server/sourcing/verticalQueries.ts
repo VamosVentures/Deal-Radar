@@ -39,6 +39,19 @@ import type { VerticalId } from '../../src/types';
 
 type SourceTerms = Partial<Record<DiscoverySourceId, string[]>>;
 
+/*
+ * 2026-12-01, from the team's own HubSpot decisions (Andrew approved):
+ *   - Health: dropped the FDA-clearance and point-of-care-device terms
+ *     (FDA/biotech companies were rarely moved forward); added workforce
+ *     and healthcare-payments terms.
+ *   - FinTech: dropped the compliance and fraud-detection terms; replaced
+ *     with treasury and small-business lending terms.
+ *   - Sustainability: dropped the carbon-measurement and recycling terms;
+ *     replaced with building-energy and demand-response terms.
+ * Andrew's call on the last two: the HubSpot data alone did not show
+ * those companies doing worse, but they are not where he wants the
+ * Radar looking.
+ */
 const STRATEGY: Record<VerticalId, SourceTerms> = {
   health: {
     yc: [
@@ -47,10 +60,12 @@ const STRATEGY: Record<VerticalId, SourceTerms> = {
       'genomics diagnostics platform',
       'behavioral health infrastructure',
       'care delivery software pilot',
+      'healthcare workforce platform',
+      'healthcare payments infrastructure',
     ],
     grants: [
       'clinical decision support deployment',
-      'point of care diagnostic device',
+      'healthcare workforce shortage technology',
       'remote patient monitoring trial',
       'cancer early detection assay',
     ],
@@ -62,7 +77,7 @@ const STRATEGY: Record<VerticalId, SourceTerms> = {
     'funding-news': [
       'health system pilot seed round',
       'clinical partnership pre-seed',
-      'FDA clearance seed funding',
+      'healthcare payments seed round',
     ],
     'investor-news': ['digital health seed investment', 'healthcare infrastructure pre-seed'],
     github: ['fhir interoperability', 'clinical nlp pipeline'],
@@ -72,12 +87,12 @@ const STRATEGY: Record<VerticalId, SourceTerms> = {
     yc: [
       'payments infrastructure API',
       'embedded lending platform',
-      'compliance automation for banks',
+      'treasury management software',
       'capital markets workflow software',
       'underwriting data platform',
     ],
-    grants: ['financial fraud detection system', 'secure payments infrastructure research'],
-    research: ['payment fraud detection production', 'credit risk model fairness'],
+    grants: ['small business lending access', 'secure payments infrastructure research'],
+    research: ['small business credit underwriting', 'credit risk model fairness'],
     'funding-news': [
       'fintech seed round bank partnership',
       'payments startup pre-seed pilot',
@@ -111,14 +126,14 @@ const STRATEGY: Record<VerticalId, SourceTerms> = {
       'grid software utility customers',
       'energy data infrastructure',
       'industrial decarbonization software',
-      'circular economy recycling technology',
+      'building energy management software',
       'renewable asset operations platform',
     ],
     grants: [
       'grid modernization demonstration',
       'long duration energy storage pilot',
       'industrial process electrification',
-      'carbon measurement verification',
+      'utility demand response pilot',
     ],
     research: ['grid optimization field deployment', 'battery degradation modeling utility'],
     'funding-news': [

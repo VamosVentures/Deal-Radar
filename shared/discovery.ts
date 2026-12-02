@@ -189,7 +189,7 @@ export type AssertionType = (typeof ASSERTION_TYPES)[number];
 /** Hard stage-1 rejection codes — see server/sourcing/thesisFilter.ts. */
 export const THESIS_REJECTION_CODES = [
   'not-operating-company', 'excluded-business-type', 'past-target-stage', 'outside-geography',
-  'outside-approved-vertical', 'inactive', 'duplicate', 'source-credibility',
+  'outside-approved-vertical', 'inactive', 'duplicate', 'source-credibility', 'excluded-sector',
 ] as const;
 
 export const thesisCheckSchema = z.object({
