@@ -53,16 +53,30 @@ export class MockHubSpot implements HubSpotService {
       }));
   }
 
+  /** Same rule as the live client: a company's newest associated deal, or null. */
+  private companyDeal(companyId: string): MockHubSpotObject | null {
+    const company = store.raw.mockHubSpot.find((o) => o.id === companyId && o.type === 'company');
+    if (!company) return null;
+    return store.raw.mockHubSpot
+      .filter((o) => o.type === 'deal' && company.associations.includes(o.id))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  }
+
   async checkDuplicate(input: DuplicateCheckInput): Promise<DuplicateMatch[]> {
     const companies = store.raw.mockHubSpot.filter((o) => o.type === 'company');
-    const asMatch = (o: MockHubSpotObject, matchedOn: DuplicateMatch['matchedOn']): DuplicateMatch => ({
-      recordId: o.id,
-      name: String(o.properties.name ?? ''),
-      domain: (o.properties.domain as string | null) ?? null,
-      matchedOn,
-      url: null, // fixture — no real HubSpot record exists, so no link is fabricated
-      demo: true,
-    });
+    const asMatch = (o: MockHubSpotObject, matchedOn: DuplicateMatch['matchedOn']): DuplicateMatch => {
+      const d = this.companyDeal(o.id);
+      return {
+        recordId: o.id,
+        name: String(o.properties.name ?? ''),
+        domain: (o.properties.domain as string | null) ?? null,
+        matchedOn,
+        recordType: 'company',
+        existingDeal: d ? { id: d.id, name: String(d.properties.dealname ?? ''), stage: String(d.properties.dealstage ?? ''), url: null } : null,
+        url: null, // fixture — no real HubSpot record exists, so no link is fabricated
+        demo: true,
+      };
+    };
 
     // Same tier order as the live client.
     const nDomain = normalizeDomain(input.domain);
@@ -76,16 +90,26 @@ export class MockHubSpot implements HubSpotService {
 
     const emails = new Set((input.founderEmails ?? []).map((e) => e.toLowerCase()));
     if (emails.size > 0) {
-      return store.raw.mockHubSpot
-        .filter((o) => o.type === 'contact' && emails.has(String(o.properties.email ?? '').toLowerCase()))
-        .map((o) => ({
+      // Same as live: a founder contact resolves to its company when it has one.
+      const out: DuplicateMatch[] = [];
+      for (const o of store.raw.mockHubSpot.filter((x) => x.type === 'contact' && emails.has(String(x.properties.email ?? '').toLowerCase()))) {
+        const co = companies.find((c) => c.associations.includes(o.id));
+        if (co) {
+          if (!out.some((m) => m.recordId === co.id)) out.push(asMatch(co, 'founder-email'));
+          continue;
+        }
+        out.push({
           recordId: o.id,
           name: `Contact: ${o.properties.firstname ?? ''} ${o.properties.lastname ?? ''} (${o.properties.email})`.trim(),
           domain: null,
-          matchedOn: 'founder-email' as const,
+          matchedOn: 'founder-email',
+          recordType: 'contact',
+          existingDeal: null,
           url: null,
           demo: true,
-        }));
+        });
+      }
+      return out;
     }
     return [];
   }
@@ -155,9 +179,13 @@ export class MockHubSpot implements HubSpotService {
     });
     const dealTargetId = existingDealId;
     const dealUpdating = !!dealTargetId;
+    // Same one-deal-per-company rule as live: an existing company's own
+    // deal is reused and left untouched.
+    const adopted = updating && !dealTargetId ? this.companyDeal(companyObj.id) : null;
     const dealProps = buildDealProperties(deal, stageId, pipelineId) as Record<string, string | number | null>;
-    if (dealUpdating) delete dealProps.hubspot_owner_id;
-    const dealObj = this.put('deal', dealProps, dealTargetId);
+    if (dealUpdating) { delete dealProps.hubspot_owner_id; delete dealProps.dealname; }
+    const dealObj = adopted ?? this.put('deal', dealProps, dealTargetId);
+    const dealAction: SyncResult['dealAction'] = adopted ? 'linked-existing' : dealUpdating ? 'updated' : 'created';
 
     dealObj.associations = Array.from(new Set([...dealObj.associations, companyObj.id, ...contactObjs.map((o) => o.id)]));
     companyObj.associations = Array.from(
@@ -165,7 +193,7 @@ export class MockHubSpot implements HubSpotService {
     );
 
     // Provenance + everything with no property home — a Note, same as live.
-    const noteObj = this.put('note', { hs_note_body: buildSyncNoteBody(deal, updating), hs_timestamp: new Date().toISOString() }, null);
+    const noteObj = this.put('note', { hs_note_body: buildSyncNoteBody(deal, updating, !!adopted), hs_timestamp: new Date().toISOString() }, null);
     noteObj.associations = [companyObj.id, dealObj.id];
     companyObj.associations = Array.from(new Set([...companyObj.associations, noteObj.id]));
     dealObj.associations = Array.from(new Set([...dealObj.associations, noteObj.id]));
@@ -175,7 +203,7 @@ export class MockHubSpot implements HubSpotService {
       provider: 'hubspot', mode: 'local',
       action: updating ? 'update-company' : 'create-company',
       subject: company.dealRadarId, outcome: 'ok',
-      detail: `Test fixture: simulated ${updating ? 'update of' : 'creation of'} company, ${contactObjs.length} contact(s), ${dealUpdating ? 'update of' : 'creation of'} 1 deal`,
+      detail: `Test fixture: simulated ${updating ? 'update of' : 'creation of'} company, ${contactObjs.length} contact(s), deal ${dealAction}`,
     });
 
     return {
@@ -186,6 +214,7 @@ export class MockHubSpot implements HubSpotService {
       dealId: dealObj.id,
       dealUrl: null,
       action: updating ? 'updated' : 'created',
+      dealAction,
       message: 'Test fixture: simulated HubSpot sync. No real HubSpot records were created.',
     };
   }
