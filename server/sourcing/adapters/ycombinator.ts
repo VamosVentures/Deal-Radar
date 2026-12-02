@@ -149,10 +149,13 @@ export const ycAdapter: SourceAdapter = {
 
     const now = new Date().toISOString();
 
-    // Inactive YC companies are shut down or acquired — they are not
-    // investable deals, so they are dropped here rather than shown to a
-    // reviewer who would have to work that out for themselves.
-    const active = parsed.data.companies.filter((r) => (r.status ?? 'Active') !== 'Inactive');
+    // Only companies YC lists as Active are investable deals. YC also
+    // marks companies Acquired, Inactive (shut down) or Public, and until
+    // 2026-12-01 only Inactive was dropped — so acquired companies such
+    // as Arc reached reviewers (review digest proposal approved by Andrew:
+    // "do not include acquired or dead companies"). A missing status is
+    // read as Active: the directory omits it for some entries.
+    const active = parsed.data.companies.filter((r) => /^active$/i.test((r.status ?? 'Active').trim()));
     const inactiveDropped = parsed.data.companies.length - active.length;
 
     /**
@@ -229,7 +232,7 @@ export const ycAdapter: SourceAdapter = {
       apiCalls: 1,
       detail: `${valid.length} active public YC directory entr${valid.length === 1 ? 'y' : 'ies'} for "${term}"`
         + ` (${classified} sector-classified from YC's own categories`
-        + `${inactiveDropped > 0 ? `; ${inactiveDropped} inactive dropped` : ''}`
+        + `${inactiveDropped > 0 ? `; ${inactiveDropped} acquired, inactive or public dropped` : ''}`
         + `${staleBatchDropped > 0 ? `; ${staleBatchDropped} dropped as alumni from batches earlier than ${q.dateFrom}` : ''}`
         + `${rejected > 0 ? `; ${rejected} invalid rejected` : ''}).`,
     };

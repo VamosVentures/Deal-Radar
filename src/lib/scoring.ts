@@ -57,7 +57,33 @@ import { classifyRecordedLocation, describesLatAmFocus, type LocationClassificat
  * founder earns nothing, a Delaware-only location earns nothing, LatAm is
  * eligible, other non-US is not, and five sectors are excluded.
  */
-export const SCORING_VERSION = 'v4.2 (2026-12, calibrated on HubSpot decisions)';
+export const SCORING_VERSION = 'v4.3 (2026-12, review digest: Frontier flags)';
+
+/**
+ * v4.3 (2026-12-01, the December review digest; Andrew approved):
+ * Frontier companies in cybersecurity or construction are flagged as out
+ * of scope. The digest's unknown-stage cap was held (see scoreCompany).
+ */
+
+/**
+ * Product areas the team has passed on as out of scope for Frontier
+ * (Trotta: cybersecurity; Verustruct: construction). A FLAG for partner
+ * review, never a rejection or a score change.
+ */
+const FRONTIER_OUT_OF_SCOPE: { area: string; pattern: RegExp }[] = [
+  { area: 'cybersecurity', pattern: /\b(?:cyber ?security|cyber[- ]defen[cs]e|infosec|information security|threat (?:detection|intelligence|hunting)|penetration testing|pen[- ]?testing|security operations cent(?:er|re)|endpoint security|zero[- ]trust|ransomware|malware)\b/i },
+  { area: 'construction', pattern: /\b(?:construction(?: tech(?:nology)?| software| sites?| industry| companies| robotics?| automation| projects?)?|con-?tech|general contractors?|homebuild(?:ing|ers?)|building contractors?)\b/i },
+];
+
+function frontierOutOfScope(c: Company): { area: string; evidence: string } | null {
+  if (c.vertical !== 'frontier') return null;
+  const text = [c.name, c.oneLiner, c.subcategory].filter(Boolean).join(' ');
+  for (const { area, pattern } of FRONTIER_OUT_OF_SCOPE) {
+    const m = text.match(pattern);
+    if (m) return { area, evidence: m[0] };
+  }
+  return null;
+}
 
 /**
  * When a score may be presented as FULLY ASSESSED.
@@ -573,6 +599,10 @@ export function scoreCompany(c: Company, today: Date = new Date()): FitScore {
   const earned = assessed.reduce((s, x) => s + x.points, 0);
   const completeness = Math.round((assessablePoints / 100) * 100) / 100;
 
+  // An unknown stage does NOT cap the score: a company with no known stage
+  // can still be High-Fit (Andrew, 2026-12-01, holding the December review
+  // digest's cap proposal — 283 of 317 companies had no stage on record,
+  // so the cap would have measured missing data, not fit).
   const score = assessablePoints > 0
     ? Math.max(1, Math.round((earned / assessablePoints) * 100) / 10)
     : 1;
@@ -642,6 +672,13 @@ export function scoreCompany(c: Company, today: Date = new Date()): FitScore {
     exceptions.push({
       flag: 'outside-geography',
       message: `Located in ${country.place} — outside the US and Latin America, which the firm does not invest in. Kept and flagged rather than removed; correct the location if it is wrong.`,
+    });
+  }
+  const frontierOut = frontierOutOfScope(c);
+  if (frontierOut && !c.flags.includes('outside-thesis')) {
+    exceptions.push({
+      flag: 'outside-thesis',
+      message: `Frontier, but ${frontierOut.area} ("${frontierOut.evidence}") — a product area the team has passed on as out of scope for Frontier. Flagged for partner review, not removed.`,
     });
   }
   const confidence = evidenceConfidence(c, today);

@@ -51,6 +51,12 @@ type SourceTerms = Partial<Record<DiscoverySourceId, string[]>>;
  * Andrew's call on the last two: the HubSpot data alone did not show
  * those companies doing worse, but they are not where he wants the
  * Radar looking.
+ *
+ * 2026-12-01, December review digest (Andrew approved): Frontier no longer
+ * searches YC for "earth observation data platform" — the team passed on
+ * AxionOrbital Space with "Not interested in earth observation." The
+ * grants term "geospatial analytics defense contract" stays until there
+ * is more data.
  */
 const STRATEGY: Record<VerticalId, SourceTerms> = {
   health: {
@@ -150,7 +156,6 @@ const STRATEGY: Record<VerticalId, SourceTerms> = {
       'warehouse robotics deployment',
       'agricultural robotics field trial',
       'perception software for autonomy',
-      'earth observation data platform',
       'satellite ground segment software',
     ],
     grants: [

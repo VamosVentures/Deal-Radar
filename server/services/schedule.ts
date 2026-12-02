@@ -1,4 +1,5 @@
 import { maybeRunScheduledDigest } from './reviewDigest';
+import { maybeRunWeeklyStatusCheck } from './companyStatusCheck';
 import { z } from 'zod';
 import { schedulerEnabled } from '../env';
 import { store } from '../lib/store';
@@ -312,6 +313,12 @@ export async function tickScheduler(now = Date.now()): Promise<number> {
     } catch (e) {
       audit({ provider: 'system', mode: 'local', action: 'review-digest', subject: 'scheduled', outcome: 'error', detail: (e as Error).message.slice(0, 300) });
     }
+    // The weekly company status check (acquired / dead companies). It
+    // takes minutes, so it runs in the background with its own lock and
+    // never holds up this tick or the next scheduled sourcing run.
+    void maybeRunWeeklyStatusCheck(new Date(now)).catch((e) => {
+      audit({ provider: 'system', mode: 'local', action: 'company-status-check', subject: 'scheduled', outcome: 'error', detail: (e as Error).message.slice(0, 300) });
+    });
   } finally {
     running = false;
   }

@@ -1581,6 +1581,31 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_review_digest_proposals_digest ON review_digest_proposals (digest_id);
     `,
   },
+  {
+    version: 30,
+    name: 'company-liveness',
+    sql: `
+      -- The company status check (review digest proposal, approved by
+      -- Andrew 2026-12-01: "do not include acquired or dead companies").
+      -- One row per company: the last website / YC status check, and when
+      -- the website FIRST started failing. A dead website disqualifies a
+      -- company only after two failed checks at least 3 days apart, so a
+      -- site that is down for an afternoon is not treated as a dead company.
+      CREATE TABLE company_liveness (
+        company_id TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+        last_checked_at TEXT NOT NULL,
+        website_result TEXT,           -- ok | unreachable | parked | thin | absent | unchecked
+        website_failing_since TEXT,    -- first failed check of the current run of failures
+        yc_status TEXT,                -- Active | Acquired | Inactive | Public | null (not a YC company / not found)
+        verdict TEXT NOT NULL,         -- active | acquired | inactive | public | website-dead | website-failing | unknown
+        detail TEXT,
+        -- A reviewer who restores an excluded company keeps it: later checks
+        -- record what they find but never exclude it again on their own.
+        kept_by TEXT,
+        kept_at TEXT
+      );
+    `,
+  },
 ];
 
 /** The highest migration version this build of the app knows about — used by /health/ready. */

@@ -289,6 +289,12 @@ export const demoApi: Api = {
     decide: () => disabled(),
   },
 
+  companyStatus: {
+    get: () => Promise.resolve({ last: null, running: null, excluded: [], websiteDeadAfterDays: 3 }),
+    run: () => disabled(),
+    keep: () => disabled(),
+  },
+
   refresh: {
     connectors: () => Promise.resolve<{ connectors: ConnectorInfo[] }>({
       connectors: [
