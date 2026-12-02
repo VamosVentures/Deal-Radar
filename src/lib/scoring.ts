@@ -1,7 +1,7 @@
 import type { Company, FitScore, PolicyFlag, ScoreComponent } from '../types';
 import { PREFERRED_STATES, verticalById } from '../data/taxonomy';
 import { excludedSectorIn } from '../../shared/excludedSectors';
-import { classifyLocation } from '../../shared/geography';
+import { classifyRecordedLocation, describesLatAmFocus, type LocationClassification } from '../../shared/geography';
 
 /**
  * VamosVentures Fit Score — repeatable 100-point weighted model, displayed as
@@ -178,12 +178,17 @@ function ownDescription(c: Company): string {
 }
 
 /**
- * The record's country, when its location names one. Only consulted when
- * no US state is on record ('??'), which is how a foreign location is
- * stored — "São Paulo, Brazil" keeps its country in the city field.
+ * The record's country when it is NOT the US — null for a US state (the
+ * state rules below apply) or a location we cannot place. Reads a non-US
+ * code in the state field ("UK", "ON") and a foreign city with no country
+ * ("London"), and treats a company that describes its own market as Latin
+ * America as LatAm wherever it is based (e.g. "solar in Latam", Santiago).
  */
-function countryOf(c: Company) {
-  return c.state === '??' || !c.state ? classifyLocation(c.city) : null;
+function countryOf(c: Company): LocationClassification | null {
+  const loc = classifyRecordedLocation(c.city, c.state);
+  if (loc?.region === 'us') return null;
+  if (describesLatAmFocus(ownDescription(c))) return { region: 'latam', place: 'Latin America' };
+  return loc;
 }
 
 /**
@@ -342,13 +347,16 @@ function tractionSignal(c: Company): ScoreComponent {
  * nothing is inferred from names, photos, schools, or networks.
  */
 /**
- * A solo founder is only scored as one when the record SAYS so — a team
- * size of 1, or a description calling the founder the solo/sole/only
- * founder. One founder on record is otherwise just as likely to be the
- * one we found first, and a partial list is a gap, not a finding.
+ * A solo founder is only scored as one when the record SAYS so — a
+ * description calling the founder the solo/sole/only founder. One founder
+ * on record is otherwise just as likely to be the one we found first, and
+ * a partial list is a gap, not a finding.
+ *
+ * Team size is deliberately NOT used: 1 is what the importers write when
+ * the size is unknown (223 of 317 production companies on 2026-12-01), so
+ * "team size 1" cost a founder point to companies nobody had counted.
  */
 function statedSoloFounder(c: Company): boolean {
-  if (c.teamSize === 1) return true;
   const text = [c.oneLiner, ...c.founders.flatMap((f) => [f.role, f.background ?? ''])].join(' ');
   return /\b(?:solo|sole|single|only) (?:co-?)?founder\b/i.test(text);
 }
@@ -411,7 +419,7 @@ function geography(c: Company): ScoreComponent {
   if (country?.region === 'latam') {
     return {
       ...base, points: 4, assessable: true,
-      rationale: `${c.city} — Latin America. LatAm-focused companies are eligible; scored like a US state outside the preferred list.`,
+      rationale: `${c.city && c.city !== 'Unknown' ? `${c.city} — ` : ''}Latin America. LatAm-focused companies are eligible; scored like a US state outside the preferred list.`,
     };
   }
   if (country?.region === 'other') {
