@@ -207,6 +207,10 @@ export interface CompanyMeta {
   /** When the row was added; the fallback for companies with no discoveredAt (CSV, email intake). */
   createdAt?: string;
   hubspotCompanyId?: string;
+  /** Which non-discovery path created the row: 'local-csv' (CSV upload or Import with Claude) or 'email-intake'. */
+  intakeSource?: string;
+  /** Type of the sourcing run that created the row ('manual' | 'scheduled-weekly' | 'scheduled-biweekly'), when known. */
+  discoveryRunType?: string;
   /** Computed: true when a non-terminal company has gone unreviewed past the staleness threshold. */
   stale?: boolean;
   /** Per-field origin: verified / user-entered / extracted / ai-inferred / unverified / missing. */
