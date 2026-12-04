@@ -143,6 +143,10 @@ export interface CompanyMetaEntry {
   lastRefreshed?: string;
   hubspotCompanyId?: string;
   hubspotDealId?: string;
+  /** Which non-discovery path created the row: 'local-csv' (CSV upload or Import with Claude) or 'email-intake'. */
+  intakeSource?: string;
+  /** The type of the sourcing run that created the row ('manual' | 'scheduled-weekly' | 'scheduled-biweekly'), when known. */
+  discoveryRunType?: string;
   /** Computed, never stored: true when a non-terminal company has gone unreviewed past the staleness threshold. */
   stale?: boolean;
   /** Per-field origin (verified / user-entered / extracted / ai-inferred / unverified). */
@@ -213,8 +217,15 @@ export function discoverySourceOf(companyId: string): string | null {
 /** The meta map served alongside companies (review chips, refresh dates, merged evidence). */
 export function companyMetaView(): Record<string, CompanyMetaEntry> {
   const db = getDb();
-  const rows = db.prepare("SELECT id, review_status, discovery_source, discovered_at, last_refreshed, hubspot_company_id, hubspot_deal_id, created_at FROM companies WHERE status = 'active'").all() as
-    { id: string; review_status: string | null; discovery_source: string | null; discovered_at: string | null; last_refreshed: string | null; hubspot_company_id: string | null; hubspot_deal_id: string | null; created_at: string }[];
+  // The run's type says whether a sourced company arrived through a
+  // scheduled run or one a reviewer started by hand. Rows created before
+  // discovery_run_id existed (migration notes: never backfilled) have none.
+  const rows = db.prepare(`
+    SELECT c.id, c.review_status, c.discovery_source, c.discovered_at, c.last_refreshed, c.hubspot_company_id, c.hubspot_deal_id,
+           c.created_at, c.intake_source, r.run_type AS discovery_run_type
+    FROM companies c LEFT JOIN source_runs r ON r.id = c.discovery_run_id
+    WHERE c.status = 'active'`).all() as
+    { id: string; review_status: string | null; discovery_source: string | null; discovered_at: string | null; last_refreshed: string | null; hubspot_company_id: string | null; hubspot_deal_id: string | null; created_at: string; intake_source: string | null; discovery_run_type: string | null }[];
   const merged = db.prepare("SELECT company_id, claim, source, url, date, type FROM evidence WHERE added_by = 'merge' ORDER BY id").all() as
     { company_id: string; claim: string; source: string; url: string; date: string; type: string }[];
   const provenanceRows = db.prepare('SELECT company_id, field, origin FROM field_provenance').all() as
@@ -231,6 +242,8 @@ export function companyMetaView(): Record<string, CompanyMetaEntry> {
     if (r.last_refreshed) entry.lastRefreshed = r.last_refreshed;
     if (r.hubspot_company_id) entry.hubspotCompanyId = r.hubspot_company_id;
     if (r.hubspot_deal_id) entry.hubspotDealId = r.hubspot_deal_id;
+    if (r.intake_source) entry.intakeSource = r.intake_source;
+    if (r.discovery_run_type) entry.discoveryRunType = r.discovery_run_type;
     // Stale is computed, never stored: a non-terminal company that has
     // gone unreviewed/unrefreshed past the (admin-configurable)
     // threshold since the best "last looked at" signal we have

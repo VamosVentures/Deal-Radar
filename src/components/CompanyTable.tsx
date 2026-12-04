@@ -9,8 +9,9 @@ import { assessQuality } from '../../shared/qualitySignals';
 import { HOT_THRESHOLD, TRACK_THRESHOLD } from '../../shared/scoringThresholds';
 import { downloadCsv } from '../lib/csvDownload';
 import { verticalById, VERTICALS } from '../data/taxonomy';
-import { ExceptionBadge, FounderLine, IdentityChips, ProvenanceTag, ScoreGauge, type ProvenanceKind } from './ui';
-import { EnrichmentPanel, FounderCell, StageCell, VerticalCell } from './Enrichment';
+import { ExceptionBadge, FounderLine, ProvenanceTag, ScoreGauge, type ProvenanceKind } from './ui';
+import { EnrichmentPanel, StageCell, VerticalCell } from './Enrichment';
+import { formatHq, formatSource } from '../lib/companySource';
 import { HubSpotModal } from './HubSpotModal';
 import { OutreachPanel } from './OutreachPanel';
 import { AiAnalysis } from './AiAnalysis';
@@ -674,7 +675,7 @@ export function CompanyTable({
               <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Subcategory</th>
               <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Stage</th>
               <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">HQ</th>
-              <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Founder</th>
+              <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Source</th>
             </tr>
           </thead>
           <tbody>
@@ -735,7 +736,7 @@ export function CompanyTable({
                         )}
                       </div>
                     </td>
-                    {/* Stage and founder read the ENRICHMENT payload, not the raw company
+                    {/* Stage reads the ENRICHMENT payload, not the raw company
                         columns — those raw columns still hold 'Unknown' for most records,
                         while the enrichment carries a resolution state and a summary, so a
                         cell can say what was searched instead of shrugging. Vertical is
@@ -746,10 +747,9 @@ export function CompanyTable({
                     {showVertical && <td className="cursor-pointer px-3 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)}><VerticalCell enrichment={enrichment[c.id]} rawVerticalId={c.vertical} rawSubcategory={c.subcategory} /></td>}
                     <td className="cursor-pointer px-3 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)}>{c.subcategory}</td>
                     <td className="cursor-pointer px-3 py-2.5 text-xs font-medium" onClick={() => requestOpen(open ? null : c.id)}><StageCell enrichment={enrichment[c.id]} /></td>
-                    <td className="cursor-pointer px-3 py-2.5 whitespace-nowrap text-xs" onClick={() => requestOpen(open ? null : c.id)}>{c.city}, {c.state}</td>
-                    <td className="cursor-pointer px-3 py-2.5" onClick={() => requestOpen(open ? null : c.id)}>
-                      <FounderCell enrichment={enrichment[c.id]} founders={c.founders} />
-                      <IdentityChips founders={c.founders} />
+                    <td className="cursor-pointer px-3 py-2.5 whitespace-nowrap text-xs" onClick={() => requestOpen(open ? null : c.id)} data-testid="company-hq">{formatHq(c.city, c.state)}</td>
+                    <td className="cursor-pointer px-3 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)} data-testid="company-source">
+                      {formatSource(c.accelerator, meta[c.id])}
                     </td>
                   </tr>
                   {open && (
@@ -878,7 +878,7 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
     { label: 'Website', value: c.website ?? null, field: 'website', href: c.website },
     { label: 'Description', value: c.oneLiner, field: 'oneLiner' },
     { label: 'Stage', value: c.stage, field: 'stage' },
-    { label: 'Geography', value: c.city !== 'Unknown' || c.state !== '??' ? `${c.city}, ${c.state}` : null, field: 'city' },
+    { label: 'Geography', value: c.city !== 'Unknown' || c.state !== '??' ? formatHq(c.city, c.state) : null, field: 'city' },
     { label: 'Vertical', value: `${verticalById(c.vertical).name} → ${c.subcategory}`, field: 'vertical' },
   ];
 

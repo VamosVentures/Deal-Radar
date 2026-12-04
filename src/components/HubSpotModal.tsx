@@ -9,6 +9,7 @@ import { ExceptionBadge, ScoreGauge } from './ui';
 import { btnGhost, btnPrimary, ErrorNote, Field, Modal } from './Modal';
 import { CompanyNotes } from './CompanyNotes';
 import { confirmLeaveUnsavedNotes } from '../lib/unsavedNotes';
+import { formatHq } from '../lib/companySource';
 import {
   HUBSPOT_ACCELERATOR_OPTIONS,
   HUBSPOT_BUSINESS_MODEL_OPTIONS,
@@ -190,7 +191,7 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
             <ScoreGauge score={fit.score} />
             <div>
               <div className="text-sm font-semibold">{recommendationFor(fit.score)}</div>
-              <div className="text-xs text-slate-mid">VamosVentures Fit Score {fit.score.toFixed(1)} / 10 · {c.stage} · {c.city}, {c.state}</div>
+              <div className="text-xs text-slate-mid">VamosVentures Fit Score {fit.score.toFixed(1)} / 10 · {c.stage} · {formatHq(c.city, c.state)}</div>
             </div>
           </div>
 

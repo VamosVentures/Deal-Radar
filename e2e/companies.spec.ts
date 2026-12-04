@@ -13,6 +13,17 @@ test.describe('All Deals (companies review queue)', () => {
     await expect(page.getByText('SolCare Health')).not.toBeVisible();
   });
 
+  test('the table shows HQ and where each company came from, not a Founder column', async ({ page }) => {
+    await page.goto('/companies');
+    await expect(page.getByRole('columnheader', { name: 'Source' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Founder' })).toHaveCount(0);
+    const row = page.getByRole('row').filter({ hasText: 'E2E Health Fixture Co' }).first();
+    await expect(row.getByTestId('company-hq')).toHaveText('Austin, TX');
+    // Seeded through the CSV upload, with no accelerator on record.
+    await expect(row.getByTestId('company-source')).toHaveText('Spreadsheet');
+    await expect(page.getByText('Unknown, ??')).toHaveCount(0);
+  });
+
   test('company search filters the list', async ({ page }) => {
     await page.goto('/companies');
     await page.getByLabel('Search companies').fill('FinTech Fixture');
