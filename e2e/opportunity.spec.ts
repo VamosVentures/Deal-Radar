@@ -13,15 +13,18 @@ import { test, expect } from '@playwright/test';
  */
 
 test.describe('Opportunity classification in the UI', () => {
-  test('every company row carries an opportunity classification badge', async ({ page }) => {
+  test('an expanded company carries its opportunity classification badge', async ({ page }) => {
+    // The badge moved off the table row into the expanded row (Andrew,
+    // 2026-12-04: row tags were distracting).
     await page.goto('/companies');
     await expect(page.getByRole('heading', { name: 'All Deals' })).toBeVisible();
+    const row = page.locator('table').first().getByRole('row').filter({ hasText: 'E2E Health Fixture Co' }).first();
+    await row.getByText('E2E Health Fixture Co').click();
 
     // Seeded companies have no deal evidence, so they must read as leads —
     // never as deals by omission.
-    const badges = page.getByText('Company Lead', { exact: true });
-    await expect(badges.first()).toBeVisible();
-    expect(await badges.count()).toBeGreaterThan(0);
+    const detail = row.locator('xpath=following-sibling::tr[1]');
+    await expect(detail.getByText('Company Lead', { exact: true }).first()).toBeVisible();
   });
 
   test('a company with no deal evidence is never labelled a live opportunity', async ({ page }) => {

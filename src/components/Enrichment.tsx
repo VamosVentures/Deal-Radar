@@ -146,15 +146,14 @@ export function VerticalCell({
   rawSubcategory?: string;
 }) {
   const view = resolveVerticalCellView(enrichment, rawVerticalId, rawSubcategory);
+  // No resolution tag ("Sources conflict", "Candidate — unconfirmed",
+  // "Inferred") in the table row — Andrew, 2026-12-04: distracting. The
+  // hover title and the expanded row's research panel still say how
+  // settled the value is.
   return (
     <span className="flex flex-col gap-0.5" title={view.title}>
       <span className="text-sm font-semibold text-ink">{view.label}</span>
       {view.detail && <span className="text-[11px] text-slate-mid">{view.detail}</span>}
-      {view.badge === 'conflict' && <ResolutionBadge state="conflict" />}
-      {view.badge === 'candidate' && <ResolutionBadge state="candidate" />}
-      {view.badge && typeof view.badge === 'object' && (
-        <ResolutionBadge state={view.badge.state} inferred={view.badge.inferred} confidence={view.badge.confidence} />
-      )}
     </span>
   );
 }
@@ -164,12 +163,10 @@ export function StageCell({ enrichment }: { enrichment: CompanyEnrichment | unde
     return <span className="text-xs italic text-slate-mid">Not yet researched</span>;
   }
   const s = enrichment.stage;
+  // Inferred/conflict tag left to the hover title and the expanded row, as in VerticalCell.
   return (
     <span className="flex flex-col gap-0.5" title={s.summary}>
       <span className="text-sm text-ink">{s.value!.label}</span>
-      {(s.inferred || s.state === 'conflict') && (
-        <ResolutionBadge state={s.state} inferred={s.inferred} confidence={s.confidence} />
-      )}
     </span>
   );
 }

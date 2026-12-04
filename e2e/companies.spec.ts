@@ -24,6 +24,21 @@ test.describe('All Deals (companies review queue)', () => {
     await expect(page.getByText('Unknown, ??')).toHaveCount(0);
   });
 
+  test('rows show no status tags; the expanded row still has them', async ({ page }) => {
+    await page.goto('/companies');
+    const table = page.locator('table').first();
+    const row = table.getByRole('row').filter({ hasText: 'Scheduling Wizard' }).first();
+    await expect(row).toBeVisible();
+    // No classification/triage chips, no "prov." under the score.
+    await expect(row.getByText(/^(company lead|first review|prov\.)$/i)).toHaveCount(0);
+    await expect(table.getByText(/^prov\.$/i)).toHaveCount(0);
+    await expect(table.getByText(/^first review$/i)).toHaveCount(0);
+    // The detail is one click away.
+    await row.getByText('Scheduling Wizard').click();
+    const detail = row.locator('xpath=following-sibling::tr[1]');
+    await expect(detail.getByText(/^company lead$/i).first()).toBeVisible();
+  });
+
   test('company search filters the list', async ({ page }) => {
     await page.goto('/companies');
     await page.getByLabel('Search companies').fill('FinTech Fixture');
