@@ -121,11 +121,14 @@ export function resolveVerticalCellView(
   if (value) {
     const v = enrichment!.vertical;
     const disagrees = value.primaryLabel !== fallback.name;
+    // A disagreement is no longer printed under the vertical (Andrew,
+    // 2026-12-04: "Research suggests …" on most rows was clutter). It stays
+    // in the hover title and in the expanded row's research panel.
     return {
       label: fallback.name,
-      detail: disagrees ? `Research suggests ${value.primaryLabel}` : value.subvertical ?? null,
+      detail: disagrees ? null : value.subvertical ?? null,
       badge: disagrees ? 'conflict' : v.inferred ? { state: v.state, inferred: true, confidence: v.confidence } : null,
-      title: v.summary,
+      title: disagrees ? `Research suggests ${value.primaryLabel}. ${v.summary}` : v.summary,
     };
   }
   return {
