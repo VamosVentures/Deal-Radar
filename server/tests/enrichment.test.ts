@@ -906,6 +906,23 @@ describe('company facts', () => {
       .toMatchObject({ city: 'Austin', state: 'TX' });
   });
 
+  it('drops footer links and street words glued in front of a city', () => {
+    // Bedrock Energy's site footer, tags stripped (2026-12-04).
+    expect(extractLocation('Careers Contact Austin, TX 78701'))
+      .toMatchObject({ city: 'Austin', state: 'TX' });
+    expect(extractLocation('Visit us at 100 Congress Ave Austin, TX 78701'))
+      .toMatchObject({ city: 'Austin', state: 'TX' });
+    expect(extractLocation('Privacy Policy Salt Lake City, UT 84101'))
+      .toMatchObject({ city: 'Salt Lake City', state: 'UT' });
+    // Real multi-word cities survive, including a leading "St".
+    expect(extractLocation('Write to 1 Market St, St. Louis, MO 63101'))
+      .toMatchObject({ city: 'St. Louis', state: 'MO' });
+    expect(extractLocation('Office: 5 Main St, North Kingstown, RI 02852'))
+      .toMatchObject({ city: 'North Kingstown', state: 'RI' });
+    // Nothing city-like left → no location rather than a junk one.
+    expect(extractLocation('Contact Us, TX 78701')).toBe(null);
+  });
+
   it('refuses a place name with no cue tying it to the company', () => {
     // Serving customers somewhere is not being headquartered there.
     expect(extractLocation('We serve customers in Chicago and Denver.')).toBe(null);

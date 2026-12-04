@@ -126,6 +126,41 @@ function titleCase(s: string): string {
 }
 
 /**
+ * Words that sit in front of a city on a web page but are never part of
+ * one: footer/nav links and street-address parts. A page's footer reads
+ * "Careers Contact Austin, TX 78701" once tags are stripped, and the
+ * postal pattern's up-to-three capitalised words took all of it as the
+ * city (Bedrock Energy, 2026-12-04).
+ */
+const NOT_CITY_WORDS = new Set([
+  // site navigation / footer
+  'about', 'address', 'blog', 'careers', 'career', 'company', 'contact', 'contacts', 'cookies', 'copyright', 'email',
+  'faq', 'follow', 'headquarters', 'home', 'hq', 'jobs', 'legal', 'linkedin', 'login', 'menu', 'news', 'office',
+  'offices', 'phone', 'press', 'pricing', 'privacy', 'policy', 'products', 'reserved', 'resources', 'rights',
+  'sitemap', 'solutions', 'support', 'team', 'terms', 'twitter', 'us',
+  // street-address parts
+  'ave', 'avenue', 'blvd', 'boulevard', 'ct', 'court', 'dr', 'drive', 'floor', 'fl', 'highway', 'hwy', 'lane', 'ln',
+  'parkway', 'pkwy', 'pl', 'plaza', 'rd', 'road', 'st', 'ste', 'street', 'suite', 'way',
+]);
+
+/**
+ * Keep only the words after the last non-city word: "Careers Contact
+ * Austin" → "Austin", "Congress Ave Austin" → "Austin". A leading "St"
+ * is kept — it is "St. Louis", not a street. Null when nothing is left.
+ */
+export function cleanCapturedCity(captured: string): string | null {
+  const words = captured.trim().split(/\s+/).filter(Boolean);
+  let start = 0;
+  words.forEach((w, i) => {
+    const key = w.toLowerCase().replace(/\.$/, '');
+    if (key === 'st' && i === 0) return;
+    if (NOT_CITY_WORDS.has(key)) start = i + 1;
+  });
+  const rest = words.slice(start).join(' ');
+  return rest || null;
+}
+
+/**
  * The cue words that make a place name a statement about THIS company.
  *
  * Without one of these, "we serve customers in Chicago" would set the
@@ -153,13 +188,15 @@ export function extractLocation(text: string): ExtractedLocation | null {
   ).exec(clean);
   if (cued) {
     const state = normalizeState(cued[2]);
-    if (state) return { city: titleCase(cued[1]), state, evidence: cued[0].trim() };
+    const city = cleanCapturedCity(cued[1]);
+    if (state && city) return { city: titleCase(city), state, evidence: cued[0].trim() };
   }
 
   // 2. Postal address: "…, Austin, TX 78701".
   const postal = /([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,2}),\s*([A-Z]{2})\s+\d{5}(?:-\d{4})?/.exec(clean);
   if (postal && STATE_CODES.has(postal[2])) {
-    return { city: titleCase(postal[1]), state: postal[2], evidence: postal[0].trim() };
+    const city = cleanCapturedCity(postal[1]);
+    if (city) return { city: titleCase(city), state: postal[2], evidence: postal[0].trim() };
   }
 
   // 3. "<Well-known city>-based" / "<city> based".

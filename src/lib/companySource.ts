@@ -16,9 +16,16 @@ function known(value: string | null | undefined, placeholder: string): string | 
   return v && v !== placeholder ? v : null;
 }
 
+/** "SAN FRANCISCO" (as some SEC filings spell it) → "San Francisco". Mixed case is left alone. */
+function unshout(s: string | null): string | null {
+  // Needs a 4+ letter run, so abbreviations such as "NYC" or "DC" stay as written.
+  if (!s || s !== s.toUpperCase() || !/[A-Z]{4}/.test(s)) return s;
+  return s.toLowerCase().replace(/(^|[\s\-'.])([a-z])/g, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+}
+
 /** "San Francisco, CA", "London" (no US state), "CA" (no city), or "Unknown". */
 export function formatHq(city: string | null | undefined, state: string | null | undefined): string {
-  const parts = [known(city, UNKNOWN_CITY), known(state, UNKNOWN_STATE)].filter((p): p is string => p !== null);
+  const parts = [unshout(known(city, UNKNOWN_CITY)), known(state, UNKNOWN_STATE)].filter((p): p is string => p !== null);
   return parts.length > 0 ? parts.join(', ') : 'Unknown';
 }
 
