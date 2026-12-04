@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { cleanCapturedCity } from '../enrichment/companyFacts';
 
 /**
  * Versioned, forward-only migrations. Each entry runs once per
@@ -9,6 +10,32 @@ export interface Migration {
   version: number;
   name: string;
   sql: string;
+  /**
+   * Optional data repair that needs a rule SQL cannot express. Runs after
+   * `sql`, inside the same transaction, so a failure rolls back both.
+   */
+  run?: (db: DatabaseSync) => void;
+}
+
+/**
+ * Migration 31: strip footer-link and street words that the website
+ * postal-address pattern used to glue in front of a city ("Careers
+ * Contact Austin" → "Austin"). Only cities read from website text
+ * (provenance 'extracted') are touched; anything a person entered is not.
+ */
+function repairFooterTextInCities(db: DatabaseSync): void {
+  const rows = db.prepare(`
+    SELECT c.id, c.city FROM companies c
+    JOIN field_provenance p ON p.company_id = c.id AND p.field = 'city'
+    WHERE p.origin = 'extracted'`).all() as { id: string; city: string }[];
+  const now = new Date().toISOString();
+  for (const r of rows) {
+    const cleaned = cleanCapturedCity(r.city);
+    if (!cleaned || cleaned === r.city) continue;
+    db.prepare('UPDATE companies SET city = ?, updated_at = ? WHERE id = ?').run(cleaned, now, r.id);
+    db.prepare(`UPDATE field_provenance SET source = source || ?, updated_at = ? WHERE company_id = ? AND field = 'city'`)
+      .run(` [repaired by migration 31: was "${r.city}"]`, now, r.id);
+  }
 }
 
 export const MIGRATIONS: Migration[] = [
@@ -1606,6 +1633,15 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 31,
+    name: 'repair-footer-text-in-city',
+    // Data only (2026-12-04): Bedrock Energy's city was stored as "Careers
+    // Contact Austin". Research never overwrites a city already on record,
+    // so the parser fix alone could not correct it.
+    sql: '',
+    run: repairFooterTextInCities,
+  },
 ];
 
 /** The highest migration version this build of the app knows about — used by /health/ready. */
@@ -1626,7 +1662,8 @@ export function runMigrations(db: DatabaseSync): void {
     if (applied.has(m.version)) continue;
     db.exec('BEGIN');
     try {
-      db.exec(m.sql);
+      if (m.sql.trim()) db.exec(m.sql);
+      m.run?.(db);
       db.prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, ?)')
         .run(m.version, m.name, new Date().toISOString());
       db.exec('COMMIT');
