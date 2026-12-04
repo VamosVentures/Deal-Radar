@@ -10,6 +10,12 @@ describe('formatHq', () => {
   it('shows city and state when both are known', () => {
     expect(formatHq('San Francisco', 'CA')).toBe('San Francisco, CA');
   });
+  it('shows an all-caps city in normal case, leaving mixed case alone', () => {
+    expect(formatHq('SAN FRANCISCO', 'CA')).toBe('San Francisco, CA');
+    expect(formatHq('WINSTON-SALEM', 'NC')).toBe('Winston-Salem, NC');
+    expect(formatHq('McLean', 'VA')).toBe('McLean, VA');
+    expect(formatHq('NYC', 'NY')).toBe('NYC, NY');
+  });
   it('drops the unknown half instead of printing a placeholder', () => {
     expect(formatHq('London', '??')).toBe('London');
     expect(formatHq('Unknown', 'TX')).toBe('TX');

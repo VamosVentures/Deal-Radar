@@ -668,14 +668,14 @@ export function CompanyTable({
         <table className="w-full min-w-[820px] text-left text-sm">
           <thead>
             <tr className="border-b border-line bg-ink text-white">
-              <th className="px-3 py-2"><input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAll} aria-label="Select all visible companies" /></th>
-              <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Fit</th>
-              <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Company</th>
-              {showVertical && <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Vertical</th>}
-              <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Subcategory</th>
-              <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Stage</th>
-              <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">HQ</th>
-              <th className="px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Source</th>
+              <th className="px-2 py-2"><input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAll} aria-label="Select all visible companies" /></th>
+              <th className="px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Fit</th>
+              <th className="px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Company</th>
+              {showVertical && <th className="px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Vertical</th>}
+              <th className="px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Subcategory</th>
+              <th className="px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Stage</th>
+              <th className="px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">HQ</th>
+              <th className="px-2 py-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-white/70">Source</th>
             </tr>
           </thead>
           <tbody>
@@ -697,10 +697,10 @@ export function CompanyTable({
                     className={`border-b border-line align-top transition-colors hover:bg-marigold-soft/30 ${open ? 'bg-marigold-soft/30' : ''}`}
                     data-row-index={i}
                   >
-                    <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <td className="px-2 py-2.5" onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggleSelectOne(c.id)} aria-label={`Select ${c.name}`} />
                     </td>
-                    <td className="cursor-pointer px-3 py-2.5" onClick={() => requestOpen(open ? null : c.id)}>
+                    <td className="cursor-pointer px-2 py-2.5" onClick={() => requestOpen(open ? null : c.id)}>
                       <ScoreGauge score={fit.score} size={38} />
                       {/*
                         Marked on the ROW, not only in the triage column.
@@ -718,7 +718,7 @@ export function CompanyTable({
                         </div>
                       )}
                     </td>
-                    <td className="cursor-pointer px-3 py-2.5" onClick={() => requestOpen(open ? null : c.id)}>
+                    <td className="cursor-pointer px-2 py-2.5" onClick={() => requestOpen(open ? null : c.id)}>
                       <div className="font-semibold text-ink">{c.name}</div>
                       <div className="max-w-xs text-xs text-slate-mid">{c.oneLiner}</div>
                       <div className="mt-1.5 flex flex-wrap gap-1">
@@ -744,11 +744,11 @@ export function CompanyTable({
                         already drives the vertical filter/bucket), so VerticalCell falls
                         back to it — labelled as unconfirmed — instead of claiming "Not yet
                         classified" for a company that plainly has a vertical. */}
-                    {showVertical && <td className="cursor-pointer px-3 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)}><VerticalCell enrichment={enrichment[c.id]} rawVerticalId={c.vertical} rawSubcategory={c.subcategory} /></td>}
-                    <td className="cursor-pointer px-3 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)}>{c.subcategory}</td>
-                    <td className="cursor-pointer px-3 py-2.5 text-xs font-medium" onClick={() => requestOpen(open ? null : c.id)}><StageCell enrichment={enrichment[c.id]} /></td>
-                    <td className="cursor-pointer px-3 py-2.5 whitespace-nowrap text-xs" onClick={() => requestOpen(open ? null : c.id)} data-testid="company-hq">{formatHq(c.city, c.state)}</td>
-                    <td className="cursor-pointer px-3 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)} data-testid="company-source">
+                    {showVertical && <td className="cursor-pointer px-2 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)}><VerticalCell enrichment={enrichment[c.id]} rawVerticalId={c.vertical} rawSubcategory={c.subcategory} /></td>}
+                    <td className="cursor-pointer px-2 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)}>{c.subcategory}</td>
+                    <td className="cursor-pointer px-2 py-2.5 text-xs font-medium" onClick={() => requestOpen(open ? null : c.id)}><StageCell enrichment={enrichment[c.id]} /></td>
+                    <td className="cursor-pointer px-2 py-2.5 min-w-[9rem] text-xs" onClick={() => requestOpen(open ? null : c.id)} data-testid="company-hq">{formatHq(c.city, c.state)}</td>
+                    <td className="cursor-pointer px-2 py-2.5 text-xs" onClick={() => requestOpen(open ? null : c.id)} data-testid="company-source">
                       {formatSource(c.accelerator, meta[c.id])}
                     </td>
                   </tr>
