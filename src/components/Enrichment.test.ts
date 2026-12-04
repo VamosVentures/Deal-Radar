@@ -39,7 +39,9 @@ describe('resolveVerticalCellView', () => {
     const enrichment = enrichmentWithVertical({ primaryLabel: 'Future of Work', subvertical: 'learning and development' });
     const view = resolveVerticalCellView(enrichment, 'fintech', 'consumer wellness');
     expect(view.label).toBe('FinTech');
-    expect(view.detail).toMatch(/Research suggests Future of Work/);
+    // Not printed on the row; kept for the hover title.
+    expect(view.detail).toBeNull();
+    expect(view.title).toMatch(/^Research suggests Future of Work\./);
     expect(view.badge).toBe('conflict');
   });
 
