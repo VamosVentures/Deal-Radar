@@ -58,27 +58,6 @@ function daysSince(iso: string | undefined): number | null {
   return (Date.now() - t) / 86_400_000;
 }
 
-/** A compact, table-row version of the same call the detail view makes in full — the next thing a reviewer should do, at a glance. */
-function nextActionTag(
-  fit: ReturnType<typeof scoreCompany>,
-  m: { reviewStatus?: string; stale?: boolean } | undefined,
-): { label: string; cls: string } {
-  // An acquired/inactive company has no next action, full stop — not a
-  // score exception, not staleness. This check comes first because
-  // every check below it is otherwise moot once the company itself no
-  // longer exists independently.
-  if (m?.reviewStatus === 'Acquired / Inactive') return { label: 'No action — acquired/inactive', cls: 'border-line bg-paper text-slate-mid' };
-  if (fit.exceptions.length > 0) return { label: 'Partner review', cls: 'border-alerta/30 bg-alerta-soft text-alerta' };
-  if (m?.stale) return { label: 'Refresh — stale', cls: 'border-alerta/30 bg-alerta-soft text-alerta' };
-  if (!m?.reviewStatus || m.reviewStatus === 'New' || m.reviewStatus === 'Awaiting Review') return { label: 'First review', cls: 'border-marigold/30 bg-marigold-soft text-marigold' };
-  // A provisional score says nothing about the company, so it can never
-  // earn "Prioritize" or "Track". What it needs is data.
-  if (fit.provisional) return { label: 'Needs data to score', cls: 'border-line bg-paper text-slate-mid' };
-  if (fit.score >= HOT_THRESHOLD) return { label: 'Prioritize', cls: 'border-verde/30 bg-verde-soft text-verde' };
-  if (fit.score >= TRACK_THRESHOLD) return { label: 'Track', cls: 'border-line bg-paper text-ink' };
-  return { label: 'Monitor watchlist', cls: 'border-line bg-paper text-slate-mid' };
-}
-
 /**
  * The company review table. Primary filters: vertical, stage, state,
  * plus review-queue filters (possible duplicate, missing info,
@@ -690,7 +669,7 @@ export function CompanyTable({
             {rows.map(({ c, fit }, i) => {
               const open = openId === c.id;
               const isDuplicate = duplicateCompanyIds.has(c.id);
-              const next = nextActionTag(fit, meta[c.id]);
+              const hasWarning = fit.exceptions.length > 0 || isDuplicate;
               return (
                 <FragmentRow key={c.id}>
                   <tr
@@ -701,40 +680,26 @@ export function CompanyTable({
                       <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggleSelectOne(c.id)} aria-label={`Select ${c.name}`} />
                     </td>
                     <td className="cursor-pointer px-2 py-2.5" onClick={() => requestOpen(open ? null : c.id)}>
+                      {/* The row shows the score alone (Andrew, 2026-12-04: row tags were
+                          distractions). Whether it is provisional, and why, is in the
+                          expanded row's score breakdown. */}
                       <ScoreGauge score={fit.score} size={38} />
-                      {/*
-                        Marked on the ROW, not only in the triage column.
-                        Every company here is "Awaiting review", so the
-                        triage label always resolves to "First review" and
-                        would hide this entirely — leaving a provisional
-                        6.7 looking exactly like an assessed 6.7.
-                      */}
-                      {fit.provisional && (
-                        <div
-                          className="mt-0.5 font-mono text-[9px] uppercase text-marigold"
-                          title={fit.provisionalReason ?? undefined}
-                        >
-                          prov.
-                        </div>
-                      )}
                     </td>
                     <td className="cursor-pointer px-2 py-2.5" onClick={() => requestOpen(open ? null : c.id)}>
                       <div className="font-semibold text-ink">{c.name}</div>
                       <div className="max-w-xs text-xs text-slate-mid">{c.oneLiner}</div>
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        <OpportunityBadges
-                          opportunity={opportunities[c.id]}
-                          qualification={qualifications[c.id]}
-                          quarantined={quarantine[c.id]}
-                        />
-                        <span className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide ${next.cls}`}>{next.label}</span>
-                        {fit.exceptions.map((e) => <ExceptionBadge key={e.flag} flag={e.flag} />)}
-                        {isDuplicate && (
-                          <span className="rounded-[2px] border border-alerta/30 bg-alerta-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-alerta" title="A possible duplicate is pending review — see the expanded row.">
-                            Possible duplicate
-                          </span>
-                        )}
-                      </div>
+                      {/* Classification, tier, triage and evidence chips live in the
+                          expanded row. Only warnings that need a reviewer's action stay. */}
+                      {hasWarning && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {fit.exceptions.map((e) => <ExceptionBadge key={e.flag} flag={e.flag} />)}
+                          {isDuplicate && (
+                            <span className="rounded-[2px] border border-alerta/30 bg-alerta-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-alerta" title="A possible duplicate is pending review — see the expanded row.">
+                              Possible duplicate
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     {/* Stage reads the ENRICHMENT payload, not the raw company
                         columns — those raw columns still hold 'Unknown' for most records,
