@@ -3,8 +3,8 @@ import type { Express } from 'express';
 import { store } from '../lib/store';
 import { resetIdempotencyForTests } from '../lib/guard';
 import { createApp } from '../app';
-import { listHubspotSyncHistory } from '../db/repos/operations';
-import { saveCompany } from '../db/repos/companies';
+import { listHubspotSyncHistory, recordHubspotSync } from '../db/repos/operations';
+import { companyMetaView, saveCompany } from '../db/repos/companies';
 import type { ImportedCompany } from '../services/imports';
 import { installMockIntegrations, installTestPipelineMapping, uninstallMockIntegrations } from './mocks/install';
 import { adminAgent } from './testAuth';
@@ -200,38 +200,61 @@ describe('screening workflow (fixture integrations, end to end over HTTP)', () =
     expect(second.status).toBe(409);
     expect(second.body.error).toBe('duplicate_submission');
 
-    // NEW key, same company (e.g. hours later, still create-new) → updates, never a twin.
+    // NEW key, same company (e.g. hours later, still create-new) → refused:
+    // it is already in HubSpot, and Deal Radar never updates such a record.
     const third = await agent.post('/api/hubspot/sync-company').set('Idempotency-Key', 'later-resync').send(syncPayload());
-    expect(third.status).toBe(200);
-    expect(third.body.action).toBe('updated');
-    expect(third.body.companyId).toBe(first.body.companyId);
+    expect(third.status).toBe(409);
+    expect(third.body.error).toBe('already_in_hubspot');
     expect(store.raw.mockHubSpot.filter((o) => o.type === 'company')).toHaveLength(1);
-    // The deal is idempotent too — the HubSpot deal id from the first
-    // sync is persisted against the radar record and reused, never
-    // re-created on later syncs.
-    expect(third.body.dealId).toBe(first.body.dealId);
     expect(store.raw.mockHubSpot.filter((o) => o.type === 'deal')).toHaveLength(1);
   });
 
-  it('a later Radar-stage change updates the same HubSpot deal\'s stage rather than creating a new deal', async () => {
-    const first = await agent.post('/api/hubspot/sync-company')
-      .set('Idempotency-Key', 'stage-1')
-      .send({ ...syncPayload(), radarStage: 'To Be Reviewed' });
-    expect(first.status).toBe(200);
+  /**
+   * Andrew, 2026-12-04: Deal Radar never changes a record that is already
+   * in HubSpot — not even one it synced itself. Changes happen in HubSpot.
+   */
+  describe('records already in HubSpot are never updated', () => {
+    const hubspotSnapshot = () => JSON.stringify(store.raw.mockHubSpot);
 
-    const second = await agent.post('/api/hubspot/sync-company')
-      .set('Idempotency-Key', 'stage-2')
-      .send({ ...syncPayload(), radarStage: 'Company Dilligence' });
-    expect(second.status).toBe(200);
+    it('a later Radar-stage change on a synced company is refused and the deal is left as it was', async () => {
+      const first = await agent.post('/api/hubspot/sync-company')
+        .set('Idempotency-Key', 'stage-1')
+        .send({ ...syncPayload(), radarStage: 'To Be Reviewed' });
+      expect(first.status).toBe(200);
+      const before = hubspotSnapshot();
 
-    // Same company, same deal — only its stage moved.
-    expect(second.body.companyId).toBe(first.body.companyId);
-    expect(second.body.dealId).toBe(first.body.dealId);
-    expect(store.raw.mockHubSpot.filter((o) => o.type === 'company')).toHaveLength(1);
-    expect(store.raw.mockHubSpot.filter((o) => o.type === 'deal')).toHaveLength(1);
+      const second = await agent.post('/api/hubspot/sync-company')
+        .set('Idempotency-Key', 'stage-2')
+        .send({ ...syncPayload(), radarStage: 'Company Dilligence' });
+      expect(second.status).toBe(409);
+      expect(second.body.error).toBe('already_in_hubspot');
+      expect(second.body.message).toMatch(/make any change there/i);
+      expect(hubspotSnapshot()).toBe(before); // nothing written, no note either
+    });
 
-    const dealObj = store.raw.mockHubSpot.find((o) => o.id === first.body.dealId)!;
-    expect(dealObj.properties.dealstage).toBe('test-company-dilligence');
+    it('"update-existing" against a record found by the duplicate check is refused and nothing is written', async () => {
+      // A company that is already in HubSpot but was never synced from here.
+      store.raw.mockHubSpot.push({ id: 'HS-EXISTING', type: 'company', properties: { name: 'SolCare Health' }, associations: [], createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' });
+      const before = hubspotSnapshot();
+
+      const res = await agent.post('/api/hubspot/sync-company').set('Idempotency-Key', 'update-existing')
+        .send({ ...syncPayload(), duplicateResolution: 'update-existing', existingRecordId: 'HS-EXISTING' });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe('already_in_hubspot');
+      expect(hubspotSnapshot()).toBe(before);
+      expect(companyMetaView()['c-solcare']?.hubspotCompanyId ?? null).toBeNull();
+    });
+
+    it('a retry of a stored "update-existing" payload is refused too', async () => {
+      const payload = { ...syncPayload(), duplicateResolution: 'update-existing', existingRecordId: 'HS-EXISTING' };
+      recordHubspotSync({ companyId: 'c-solcare', action: 'sync-failed', outcome: 'error', detail: 'HubSpot 502', payload });
+      const before = hubspotSnapshot();
+
+      const res = await agent.post('/api/hubspot/retry-sync').send({ companyId: 'c-solcare' });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe('already_in_hubspot');
+      expect(hubspotSnapshot()).toBe(before);
+    });
   });
 
   it('rejects a sync payload whose demographics lack a source (guardrail over HTTP)', async () => {

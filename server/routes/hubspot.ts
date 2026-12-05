@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { env } from '../env';
 import { audit } from '../lib/guard';
@@ -149,11 +149,45 @@ hubspotRouter.post('/hubspot/company', wrap(async (req, res) => {
 }));
 
 /**
+ * Deal Radar never changes a record that is already in HubSpot
+ * (Andrew, 2026-12-04). When the duplicate check finds the company there,
+ * the reviewer removes it from Deal Radar instead and nothing is sent; a
+ * company Deal Radar itself synced earlier is changed in HubSpot, by hand.
+ *
+ * The popup no longer offers "Update this record", but the rule is held
+ * here too, so an old stored retry payload or a direct API call can't
+ * write to an existing record either. Returns the refusal, or null.
+ */
+function alreadyInHubSpotRefusal(parsed: CompanySyncRequest): string | null {
+  const meta = companyMetaView()[parsed.company.dealRadarId];
+  if (meta?.hubspotCompanyId) {
+    return `${parsed.company.name} is already in HubSpot (company ${meta.hubspotCompanyId}). `
+      + 'Deal Radar does not update records that are already in HubSpot — make any change there.';
+  }
+  if (parsed.duplicateResolution === 'update-existing') {
+    return `${parsed.company.name} is already in HubSpot. Deal Radar does not update existing HubSpot records — `
+      + 'remove the company from Deal Radar instead, or create a new record if the match is a different company.';
+  }
+  return null;
+}
+
+function refuseIfAlreadyInHubSpot(parsed: CompanySyncRequest, res: Response): boolean {
+  const refusal = alreadyInHubSpotRefusal(parsed);
+  if (!refusal) return false;
+  audit({
+    provider: 'hubspot', mode: 'live', action: 'sync-refused-existing',
+    subject: parsed.company.dealRadarId, outcome: 'blocked', detail: refusal,
+  });
+  res.status(409).json({ error: 'already_in_hubspot', message: refusal });
+  return true;
+}
+
+/**
  * The one sync path (used by both sync-company and retry). Success AND
  * failure are recorded in hubspot_sync_history — failures keep the
- * full payload so they can be retried. Idempotent: a radar record that
- * is already linked to a HubSpot company always updates that company,
- * regardless of what the caller asked for.
+ * full payload so they can be retried. Both callers run
+ * refuseIfAlreadyInHubSpot first, so this only ever creates; the linked-
+ * record handling below stays as a backstop against a twin.
  */
 async function performSync(parsed: CompanySyncRequest, decidedBy: string | null = null) {
   const svc = hubspotService();
@@ -236,6 +270,7 @@ async function performSync(parsed: CompanySyncRequest, decidedBy: string | null 
 
 hubspotRouter.post('/hubspot/sync-company', wrap(async (req, res) => {
   const parsed = companySyncRequestSchema.parse(req.body);
+  if (refuseIfAlreadyInHubSpot(parsed, res)) return;
   /**
    * The HubSpot note's "Approved by X on <date>" line names whoever is
    * signed in — there is no longer a picker to choose a name (removed
@@ -274,6 +309,7 @@ hubspotRouter.post('/hubspot/retry-sync', requireAdmin, wrap(async (req, res) =>
     return;
   }
   const parsed = companySyncRequestSchema.parse(failed.payload);
+  if (refuseIfAlreadyInHubSpot(parsed, res)) return;
   res.json(await performSync(parsed));
 }));
 

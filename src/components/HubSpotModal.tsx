@@ -30,7 +30,7 @@ import {
   type SyncResult,
 } from '../../shared/integrations';
 
-type Step = 'review' | 'duplicates' | 'done';
+type Step = 'review' | 'duplicates' | 'done' | 'removed';
 
 /**
  * Mandatory human-review modal in front of every HubSpot submission:
@@ -50,7 +50,13 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
   markApprovedOnSubmit?: boolean;
 }) {
   const { status } = useIntegrations();
-  const { enrichment: enrichmentMap, refresh: refreshCompanies } = useCompanies();
+  const { enrichment: enrichmentMap, meta, refresh: refreshCompanies } = useCompanies();
+  /**
+   * Deal Radar never changes a record that is already in HubSpot (Andrew,
+   * 2026-12-04) — including one it synced itself earlier. Changes to those
+   * are made in HubSpot. The server refuses the same way.
+   */
+  const syncedHubSpotId = meta[c.id]?.hubspotCompanyId ?? null;
   const fit = useMemo(() => scoreCompany(c), [c]);
 
   const [company, setCompany] = useState(() => companyToHubSpot(c));
@@ -145,7 +151,40 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
     }
   }
 
-  async function submit(resolution: 'create-new' | 'update-existing', existingRecordId: string | null) {
+  /**
+   * The company is already in HubSpot: send nothing, and delete it from
+   * Deal Radar instead (Andrew, 2026-12-04). The delete also puts it on
+   * the removed list, so automated sourcing won't bring it back. The
+   * reason names the HubSpot record, so the audit log says why.
+   */
+  async function removeFromRadar() {
+    const top = matches.find((m) => m.recordType === 'company') ?? matches[0];
+    if (!top) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const what = top.recordType === 'company' ? `company ${top.recordId} (${top.name})` : `founder contact ${top.recordId}`;
+      await api.imports.removeCompany(c.id, `Already in HubSpot — ${what}, matched on ${top.matchedOn}. Nothing was sent to HubSpot.`.slice(0, 500));
+      setStep('removed');
+    } catch (e) {
+      setError(e as ApiError);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * After a removal the company is gone, so the list is refreshed only
+   * when the popup closes — refreshing earlier unmounts the company row
+   * this popup lives in before the reviewer sees the confirmation.
+   */
+  const closeAfterRemoval = () => {
+    onClose();
+    void refreshCompanies();
+    onSynced?.();
+  };
+
+  async function submit(resolution: 'create-new', existingRecordId: null) {
     setBusy(true);
     setError(null);
     try {
@@ -180,9 +219,9 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
 
   return (
     <Modal
-      title={step === 'done' ? 'Added to HubSpot' : `Review before adding ${c.name} to HubSpot`}
+      title={step === 'done' ? 'Added to HubSpot' : step === 'removed' ? 'Removed from Deal Radar' : `Review before adding ${c.name} to HubSpot`}
       eyebrow="HubSpot sync"
-      onClose={close}
+      onClose={step === 'removed' ? closeAfterRemoval : close}
       wide
     >
       {step === 'review' && (
@@ -200,6 +239,15 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
               message="This integration is not connected."
               hint="Add HubSpot credentials to the backend .env (see .env.example), then reload. Nothing can sync until then."
             />
+          )}
+
+          {syncedHubSpotId && (
+            <div className="rounded-[2px] border border-marigold/50 bg-marigold-soft px-3 py-2 text-sm" data-testid="hubspot-already-synced">
+              <div className="font-semibold">Already in HubSpot (company {syncedHubSpotId}).</div>
+              <p className="mt-1 text-xs text-ink/80">
+                Deal Radar doesn&apos;t update records that are already in HubSpot. Make any change, such as the deal stage, in HubSpot.
+              </p>
+            </div>
           )}
 
           {fit.exceptions.length > 0 && (
@@ -426,7 +474,7 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
             {needsPassReason && (
               <span className="mr-auto text-[11px] text-alerta" data-testid="hubspot-modal-pass-reason-missing">Choose at least one pass/revisit reason first.</span>
             )}
-            <button className={btnPrimary} onClick={runDuplicateCheck} disabled={busy || !company.name.trim() || hubspotNotConnected || needsPassReason}>
+            <button className={btnPrimary} onClick={runDuplicateCheck} disabled={busy || !company.name.trim() || hubspotNotConnected || needsPassReason || !!syncedHubSpotId}>
               {busy ? 'Checking for duplicates…' : 'Check duplicates & add to HubSpot'}
             </button>
           </footer>
@@ -439,7 +487,8 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
             {matches.length} possible existing record{matches.length === 1 ? '' : 's'} found in HubSpot
             {matches[0]?.matchedOn === 'domain' ? ' with the same domain'
               : matches[0]?.matchedOn === 'founder-email' ? ' through a founder\'s email' : ' with a matching name'}.
-            Nothing was created yet — choose how to proceed.
+            Nothing was sent to HubSpot. Deal Radar doesn&apos;t update records that are already there, so if this is the
+            same company, remove it from Deal Radar. If the match is a different company, you can still create a new record.
           </p>
           <div className="space-y-2">
             {matches.map((m) => (
@@ -450,11 +499,8 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
                     {m.domain ?? 'no domain'} · matched on {m.matchedOn} · id {m.recordId}
                   </div>
                   {m.existingDeal && (
-                    // One deal per company: updating this record reuses
-                    // this deal, so say so before the reviewer clicks.
                     <div className="mt-1 text-xs text-ink/80" data-testid="hubspot-existing-deal">
                       Already has a deal: <span className="font-semibold">{m.existingDeal.name || 'Untitled deal'}</span> ({m.existingDeal.stage}).
-                      {' '}Updating this record links to that deal; no new deal is created and its stage isn&apos;t changed.
                       {m.existingDeal.url && (
                         <>{' '}<a href={m.existingDeal.url} target="_blank" rel="noreferrer" className="text-verde underline">View deal</a></>
                       )}
@@ -462,16 +508,11 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
                   )}
                   {m.recordType === 'contact' && (
                     <div className="mt-1 text-xs text-ink/80">
-                      This founder is in HubSpot but not linked to any company, so there is no company record to update.
+                      This founder is in HubSpot but not linked to any company.
                     </div>
                   )}
                 </div>
                 {m.url && <a href={m.url} target="_blank" rel="noreferrer" className="text-xs text-verde underline">View in HubSpot</a>}
-                {m.recordType === 'company' && (
-                  <button className={btnPrimary} onClick={() => submit('update-existing', m.recordId)} disabled={busy}>
-                    Update this record
-                  </button>
-                )}
               </div>
             ))}
           </div>
@@ -479,9 +520,26 @@ export function HubSpotModal({ c, onClose, onSynced, markApprovedOnSubmit = fals
           <footer className="flex items-center justify-end gap-2 border-t border-line pt-3">
             <button className={btnGhost} onClick={close} disabled={busy}>Cancel</button>
             <button className={btnGhost} onClick={() => setStep('review')} disabled={busy}>Back to review</button>
-            <button className={btnPrimary} onClick={() => submit('create-new', null)} disabled={busy}>
-              {busy ? 'Submitting…' : 'Create a new record anyway'}
+            <button className={btnGhost} onClick={() => submit('create-new', null)} disabled={busy} data-testid="hubspot-create-anyway">
+              Different company — create a new record
             </button>
+            <button className={btnPrimary} onClick={removeFromRadar} disabled={busy} data-testid="hubspot-remove-from-radar">
+              {busy ? 'Working…' : 'Already in HubSpot — remove from Deal Radar'}
+            </button>
+          </footer>
+        </div>
+      )}
+
+      {step === 'removed' && (
+        <div className="space-y-3" data-testid="hubspot-removed">
+          <div className="rounded-[2px] bg-verde-soft px-3 py-2 text-sm text-verde">
+            <div className="font-semibold">{c.name} was removed from Deal Radar.</div>
+            <p className="mt-1 text-xs text-ink/80">
+              Nothing was sent to HubSpot, and automated sourcing won&apos;t add it back.
+            </p>
+          </div>
+          <footer className="flex justify-end gap-2 border-t border-line pt-3">
+            <button className={btnPrimary} onClick={closeAfterRemoval}>Done</button>
           </footer>
         </div>
       )}
