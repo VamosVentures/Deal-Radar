@@ -134,6 +134,8 @@ export function schedulerStatus(): { active: boolean; label: string } {
  */
 export function isJobDue(job: ScheduledJob, now: number): boolean {
   const slot = latestSlot(now, job);
+  // Turned back on after a pause: wait for the first slot after resuming.
+  if (job.resumedAt && new Date(job.resumedAt).getTime() >= slot) return false;
   if (job.lastRunAt) {
     const last = new Date(job.lastRunAt).getTime();
     if (last >= slot) return false;
@@ -178,10 +180,32 @@ export function updateJobTiming(id: string, raw: unknown): ScheduledJob {
   return updated;
 }
 
-export function saveJob(raw: unknown): ScheduledJob {
-  const input = scheduledJobSchema.omit({ id: true, lastRunAt: true, lastError: true, createdAt: true }).parse(raw);
+/**
+ * Pause or resume a saved schedule, keeping everything else — sources,
+ * filters, day/time, run history. A paused schedule never runs on its own
+ * ("Run sourcing now" still works). Resuming waits for the next slot
+ * rather than catching up on the ones skipped while paused.
+ */
+export function setJobEnabled(id: string, enabled: boolean, now = new Date()): ScheduledJob {
   const jobs = listJobs();
-  const job: ScheduledJob = { ...input, id: store.nextId('job'), lastRunAt: null, lastError: null, createdAt: new Date().toISOString() };
+  const job = jobs.find((j) => j.id === id);
+  if (!job) throw Object.assign(new Error('Scheduled job not found.'), { status: 404 });
+  if (job.enabled === enabled) return job;
+  const updated: ScheduledJob = { ...job, enabled, resumedAt: enabled ? now.toISOString() : job.resumedAt };
+  saveJobs(jobs.map((j) => (j.id === id ? updated : j)));
+  audit({
+    provider: 'system', mode: 'local', action: enabled ? 'schedule-resume' : 'schedule-pause', subject: id, outcome: 'ok',
+    detail: enabled
+      ? `Resumed — next run ${updated.query ? nextRunAt(updated, now.getTime()) : 'none (no saved search)'}`
+      : `Paused — ${job.query?.vertical ?? 'any vertical'} ${job.jobType} will not run on its own until resumed`,
+  });
+  return updated;
+}
+
+export function saveJob(raw: unknown): ScheduledJob {
+  const input = scheduledJobSchema.omit({ id: true, lastRunAt: true, lastError: true, createdAt: true, resumedAt: true }).parse(raw);
+  const jobs = listJobs();
+  const job: ScheduledJob = { ...input, id: store.nextId('job'), lastRunAt: null, lastError: null, createdAt: new Date().toISOString(), resumedAt: null };
   saveJobs([...jobs, job]);
   audit({
     provider: 'system', mode: 'local', action: 'schedule-save', subject: job.id, outcome: 'ok',

@@ -448,6 +448,13 @@ export const scheduledJobSchema = z.object({
    * before this existed (they all have a lastRunAt).
    */
   createdAt: z.string().nullable().default(null),
+  /**
+   * When a paused schedule was last turned back on. Like createdAt, the
+   * job then waits for the first slot AFTER this, so resuming on a Tuesday
+   * does not set off an immediate catch-up run for the Sundays it skipped
+   * while paused (Andrew paused all runs 2026-12-07 to resume in January).
+   */
+  resumedAt: z.string().nullable().default(null),
 });
 export type ScheduledJob = z.infer<typeof scheduledJobSchema>;
 

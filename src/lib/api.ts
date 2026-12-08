@@ -464,11 +464,14 @@ const liveApi = {
   schedule: {
     get: () => call<{ active: boolean; label: string; jobs: (ScheduledJob & { nextRunAt: string | null })[] }>('/api/schedule'),
     // Timing is optional: the server defaults it to Sunday 6:00 PM Central.
-    save: (job: Omit<ScheduledJob, 'id' | 'lastRunAt' | 'lastError' | 'createdAt' | keyof ScheduledJobTiming> & Partial<ScheduledJobTiming>) =>
+    save: (job: Omit<ScheduledJob, 'id' | 'lastRunAt' | 'lastError' | 'createdAt' | 'resumedAt' | keyof ScheduledJobTiming> & Partial<ScheduledJobTiming>) =>
       call<ScheduledJob>('/api/schedule', { method: 'POST', body: JSON.stringify(job) }),
     /** Change when a saved schedule runs. */
     setTiming: (id: string, timing: ScheduledJobTiming) =>
       call<ScheduledJob>(`/api/schedule/${id}`, { method: 'PATCH', body: JSON.stringify(timing) }),
+    /** Pause (false) or resume (true) a saved schedule. */
+    setEnabled: (id: string, enabled: boolean) =>
+      call<ScheduledJob>(`/api/schedule/${id}/enabled`, { method: 'POST', body: JSON.stringify({ enabled }) }),
     remove: (id: string) => call<{ ok: boolean }>(`/api/schedule/${id}`, { method: 'DELETE' }),
     /** Administrator-only: run this schedule's search immediately, outside its cadence. */
     runNow: (id: string, actor: string) =>
