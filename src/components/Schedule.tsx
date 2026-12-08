@@ -146,6 +146,16 @@ export function SchedulePanel() {
     }
   };
 
+  const setEnabled = async (id: string, enabled: boolean) => {
+    setErr(null);
+    try {
+      await api.schedule.setEnabled(id, enabled);
+      load();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+
   const toggleSource = (id: string) =>
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const toggleStage = (s: string) =>
@@ -285,14 +295,19 @@ export function SchedulePanel() {
       {state && state.jobs.length > 0 && (
         <ul className="mt-3 space-y-1 text-xs">
           {state.jobs.map((j) => (
-            <li key={j.id} className="flex flex-wrap items-center gap-2 rounded-[2px] border border-line px-2 py-1">
+            <li key={j.id} className={`flex flex-wrap items-center gap-2 rounded-[2px] border border-line px-2 py-1 ${j.enabled ? '' : 'bg-paper'}`} data-testid="schedule-row">
+              {!j.enabled && (
+                <span className="rounded-[2px] bg-alerta-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-alerta" data-testid="schedule-paused">
+                  Paused
+                </span>
+              )}
               <span className="font-mono text-[10px] uppercase text-slate-mid">{j.cadence}</span>
               <span className="font-semibold">{j.jobType}</span>
               <span className="font-semibold">{VERTICAL_OPTIONS.find((v) => v.id === j.query?.vertical)?.name ?? 'Any vertical'}</span>
               <span className="font-semibold text-ink" data-testid="schedule-timing">{describeTiming(j, j.cadence)}</span>
               <span className="text-slate-mid">
                 sources: {j.query?.sources.join(', ') ?? '—'}
-                {' · '}next run: {!state.active ? 'will not run (inactive)' : j.nextRunAt ? formatInZone(j.nextRunAt, j.timeZone) : '—'}
+                {' · '}next run: {!j.enabled ? 'paused — will not run until resumed' : !state.active ? 'will not run (inactive)' : j.nextRunAt ? formatInZone(j.nextRunAt, j.timeZone) : '—'}
                 {' · '}last run: {j.lastRunAt ? formatInZone(j.lastRunAt, j.timeZone) : 'never'}
               </span>
               {j.lastError && <span className="basis-full text-alerta">Last attempt failed: {j.lastError}</span>}
@@ -302,6 +317,16 @@ export function SchedulePanel() {
                 className="ml-auto rounded-[2px] border border-line px-2 py-0.5 font-mono text-[10px] font-semibold text-ink hover:border-marigold hover:text-marigold disabled:opacity-40"
               >
                 {editing?.id === j.id ? 'Close' : 'Change day/time'}
+              </button>
+              <button
+                onClick={() => setEnabled(j.id, !j.enabled)}
+                disabled={DEMO_MODE}
+                className="rounded-[2px] border border-line px-2 py-0.5 font-mono text-[10px] font-semibold text-ink hover:border-marigold hover:text-marigold disabled:opacity-40"
+                title={j.enabled
+                  ? 'Stop this schedule from running on its own. Sources, filters, day/time and history are kept; "Run sourcing now" still works.'
+                  : 'Turn this schedule back on. It waits for its next day/time — it does not catch up on runs skipped while paused.'}
+              >
+                {j.enabled ? 'Pause' : 'Resume'}
               </button>
               <button
                 onClick={() => runNow(j.id)}

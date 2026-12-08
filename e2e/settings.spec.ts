@@ -84,4 +84,28 @@ test.describe('Settings', () => {
     await row.getByRole('button', { name: 'Delete' }).click();
     await expect(timing).toHaveCount(0);
   });
+
+  test('a saved schedule can be paused and resumed, keeping its configuration', async ({ page }) => {
+    await openSettings(page);
+    await page.getByRole('button', { name: 'Save schedule' }).click();
+    const row = page.getByTestId('schedule-row').last();
+    await expect(row.getByTestId('schedule-paused')).toHaveCount(0);
+
+    await row.getByRole('button', { name: 'Pause' }).click();
+    await expect(row.getByTestId('schedule-paused')).toHaveText('Paused');
+    await expect(row).toContainText('next run: paused — will not run until resumed');
+    await expect(row.getByTestId('schedule-timing')).toHaveText('Sundays at 6:00 PM Central');
+    if (process.env.E2E_SCREENSHOT_DIR) await row.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/paused-schedule.png` });
+
+    await page.reload();
+    const after = page.getByTestId('schedule-row').last();
+    await expect(after.getByTestId('schedule-paused')).toHaveText('Paused');
+    await after.getByRole('button', { name: 'Resume' }).click();
+    await expect(after.getByTestId('schedule-paused')).toHaveCount(0);
+    await expect(after.getByRole('button', { name: 'Pause' })).toBeVisible();
+
+    // Leave nothing behind for other specs.
+    await after.getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByTestId('schedule-row')).toHaveCount(0);
+  });
 });

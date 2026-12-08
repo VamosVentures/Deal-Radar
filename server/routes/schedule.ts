@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { wrap } from './helpers';
 import { requireAdmin } from '../lib/auth';
-import { deleteJob, jobsView, runJobNow, saveJob, schedulerStatus, updateJobTiming } from '../services/schedule';
+import { deleteJob, jobsView, runJobNow, saveJob, schedulerStatus, setJobEnabled, updateJobTiming } from '../services/schedule';
 
 // Mounted at '/api/schedule' (not the shared '/api') so this router's
 // unconditional requireAdmin gate can never intercept requests bound
@@ -24,6 +24,12 @@ scheduleRouter.post('/', wrap(async (req, res) => {
 /** Change when a saved schedule runs (day, time, time zone); nothing else about it changes. */
 scheduleRouter.patch('/:id', wrap(async (req, res) => {
   res.json(updateJobTiming(req.params.id as string, req.body));
+}));
+
+/** Pause ({ enabled: false }) or resume ({ enabled: true }) a saved schedule; nothing else about it changes. */
+scheduleRouter.post('/:id/enabled', wrap(async (req, res) => {
+  const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
+  res.json(setJobEnabled(req.params.id as string, enabled));
 }));
 
 scheduleRouter.delete('/:id', wrap(async (req, res) => {

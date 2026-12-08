@@ -365,6 +365,7 @@ export const demoApi: Api = {
     save: () => disabled(),
     remove: () => disabled(),
     setTiming: () => disabled(),
+    setEnabled: () => disabled(),
     runNow: () => disabled(),
   },
 
