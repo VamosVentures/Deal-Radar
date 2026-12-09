@@ -265,9 +265,14 @@ export function Overview() {
         {METRIC_ORDER.map((metric) => renderCard('companies', metric))}
       </KpiSection>
 
-      <KpiSection title="Stealth Founders">
-        {METRIC_ORDER.map((metric) => renderCard('founders', metric))}
-      </KpiSection>
+      {/*
+        The Stealth Founders KPI cards are hidden from the Overview (Andrew,
+        2026-12-09). The Stealth Radar page and the founders KPI data are
+        unchanged; to bring the row back, restore:
+          <KpiSection title="Stealth Founders">
+            {METRIC_ORDER.map((metric) => renderCard('founders', metric))}
+          </KpiSection>
+      */}
 
       {kpis?.lastUpdated && (
         <div className="-mt-3 mb-5 font-mono text-[10px] uppercase tracking-wider text-slate-mid">

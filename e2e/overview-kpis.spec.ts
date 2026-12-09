@@ -13,23 +13,28 @@ import { test, expect } from '@playwright/test';
  */
 
 const COMPANY_METRICS = ['Discovered This Week', 'High-Fit Companies', 'Stale Companies', 'Awaiting Review', 'Cumulative Companies'];
-const FOUNDER_METRICS = ['Discovered This Week', 'High-Fit Founders', 'Stale Founders', 'Awaiting Review', 'Cumulative Founders'];
 const APPROVED_VERTICALS = ['Health & Wellness', 'FinTech', 'Future of Work', 'Sustainability', 'Frontier'];
 const RETIRED_VERTICAL_LABELS = ['Robotics', 'Space Tech', 'General AI'];
 
-test.describe('Executive Overview — ten KPI cards', () => {
-  test('shows two labeled sections, five cards each, with the exact specified labels', async ({ page }) => {
+test.describe('Executive Overview — Companies KPI cards', () => {
+  test('shows the Companies section with five cards and the exact specified labels', async ({ page }) => {
     await page.goto('/');
     const companiesSection = page.locator('section', { has: page.getByRole('heading', { name: 'Companies', exact: true }) });
-    const foundersSection = page.locator('section', { has: page.getByRole('heading', { name: 'Stealth Founders', exact: true }) });
     await expect(companiesSection).toBeVisible();
-    await expect(foundersSection).toBeVisible();
 
     for (const label of COMPANY_METRICS) {
       await expect(companiesSection.getByRole('button', { name: new RegExp(label) })).toBeVisible();
     }
-    for (const label of FOUNDER_METRICS) {
-      await expect(foundersSection.getByRole('button', { name: new RegExp(label) })).toBeVisible();
+  });
+
+  // Andrew, 2026-12-09: the Stealth Founders KPI cards are hidden from the
+  // Overview. The Stealth Radar page itself is untouched.
+  test('the Stealth Founders KPI cards are not on the Overview', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Companies', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Stealth Founders', exact: true })).toHaveCount(0);
+    for (const label of ['High-Fit Founders', 'Stale Founders', 'Cumulative Founders']) {
+      await expect(page.getByRole('button', { name: new RegExp(label) })).toHaveCount(0);
     }
   });
 
@@ -39,12 +44,11 @@ test.describe('Executive Overview — ten KPI cards', () => {
     await expect(page.getByText(/^Last Run$/)).toHaveCount(0);
   });
 
-  test('every one of the ten cards opens the shared breakdown modal, reconciling by vertical', async ({ page }) => {
+  test('every Companies card opens the shared breakdown modal, reconciling by vertical', async ({ page }) => {
     await page.goto('/');
     const companiesSection = page.locator('section', { has: page.getByRole('heading', { name: 'Companies', exact: true }) });
-    const foundersSection = page.locator('section', { has: page.getByRole('heading', { name: 'Stealth Founders', exact: true }) });
 
-    for (const [section, metrics] of [[companiesSection, COMPANY_METRICS], [foundersSection, FOUNDER_METRICS]] as const) {
+    for (const [section, metrics] of [[companiesSection, COMPANY_METRICS]] as const) {
       for (const label of metrics) {
         await section.getByRole('button', { name: new RegExp(label) }).first().click();
         const dialog = page.getByRole('dialog');
