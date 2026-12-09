@@ -501,6 +501,22 @@ export type CompanyStatus = (typeof COMPANY_STATUSES)[number];
 /** Statuses for which staleness no longer matters — the review is done. */
 export const TERMINAL_COMPANY_STATUSES: readonly CompanyStatus[] = ['Passed', 'Synced to HubSpot', 'Acquired / Inactive'];
 
+/**
+ * Whether a company has left review: synced to HubSpot (or already holds
+ * a HubSpot record), passed, or acquired / inactive. The Overview's Fit
+ * ranking lists only companies for which this is false: Andrew, 2026-12-09,
+ * "only companies that are awaiting review (i.e., have not been added to
+ * HubSpot)". Before that, 39 of the 60 Top 10 slots (overall plus the five
+ * verticals) were companies the team had already dealt with.
+ *
+ * 'Approved for HubSpot' does NOT count as done: the HubSpot step has not
+ * finished, so the company is not in HubSpot yet.
+ */
+export function reviewIsDone(reviewStatus: string | undefined, hubspotCompanyId?: string | null): boolean {
+  if (hubspotCompanyId) return true;
+  return !!reviewStatus && (TERMINAL_COMPANY_STATUSES as readonly string[]).includes(reviewStatus);
+}
+
 /** Default age (days) after which a non-terminal company is flagged Stale. */
 export const DEFAULT_STALE_AFTER_DAYS = 30;
 
