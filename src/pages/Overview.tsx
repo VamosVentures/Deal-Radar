@@ -7,7 +7,6 @@ import { PageHeader } from '../components/ui';
 import { KpiCard, KpiSection } from '../components/KpiCard';
 import { KpiBreakdownModal } from '../components/KpiBreakdownModal';
 import { Ranking } from '../components/Ranking';
-import { SectorShortlists } from '../components/SectorShortlists';
 import { api } from '../lib/api';
 import { DEFAULT_STALE_SETTINGS, type StaleSettings } from '../../shared/integrations';
 import { HOT_THRESHOLD } from '../../shared/scoringThresholds';
@@ -346,7 +345,6 @@ export function Overview() {
         </section>
       </div>
 
-      <SectorShortlists />
     </div>
   );
 }

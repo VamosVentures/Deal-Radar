@@ -9,7 +9,7 @@ import { scoreCompany } from './scoring';
 import type { Company } from '../types';
 import type {
   Api, AuthStatus, FullStatus, StatusMap, ConnectorInfo, RefreshLogEntry, CompanyMeta,
-  HubSpotSearchHit, AdminStatus, DiversityAnalytics, ShortlistsResponse, SourceAnalytics,
+  HubSpotSearchHit, AdminStatus, DiversityAnalytics, SourceAnalytics,
   SourceHealth, BackupMetadata, RefreshResearchResult, WebsiteConfirmationInput,
   WebsiteConfirmationPreview, WebsiteConfirmationResult, PossibleDuplicateEntry,
 } from './api';
@@ -470,7 +470,6 @@ export const demoApi: Api = {
       byClassification: {}, byPrimarySource: {}, byFamily: {}, byTier: {}, byQualification: {}, sharePct: {}, familySharePct: {},
       singleSourceOpportunities: 0, multiSourceOpportunities: 0, perSector: [], publicCompaniesExcluded: 0, fundsOrSpvsExcluded: 0, warnings: [],
     }),
-    shortlists: () => Promise.resolve<ShortlistsResponse>({ shortlists: [], perSector: 0, totalSelected: 0, totalHeldBack: 0 }),
     sourceAnalytics: () => Promise.resolve<{ sources: SourceAnalytics[] }>({ sources: [] }),
     sourceHealth: () => Promise.resolve<{ sources: SourceHealth[] }>({ sources: [] }),
     backups: {

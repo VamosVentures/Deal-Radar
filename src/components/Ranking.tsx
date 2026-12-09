@@ -4,11 +4,19 @@ import { useCompanies } from '../store/companies';
 import { scoreCompany } from '../lib/scoring';
 import { VERTICALS } from '../data/taxonomy';
 import { HOT_THRESHOLD, isHighFit } from '../../shared/scoringThresholds';
+import { reviewIsDone } from '../../shared/integrations';
 import { ExceptionBadge, IdentityChips, ScoreGauge } from './ui';
 
 /**
  * VamosVentures Fit ranking — strongest current opportunities first, with the
  * primary filters only (vertical, stage, state) and free search.
+ *
+ * Only companies still awaiting review are ranked, on every tab (Top 10,
+ * High-Fit, All): once a company is synced to HubSpot, passed or found
+ * acquired / inactive it drops off and the next one moves up (see
+ * reviewIsDone; Andrew, 2026-12-09). The list is computed from the shared
+ * company store, which the HubSpot popup refreshes after every sync, so a
+ * reviewed company leaves the ranking without a page reload.
  */
 export function Ranking() {
   const { companies, meta, quarantine } = useCompanies();
@@ -39,6 +47,9 @@ export function Ranking() {
         // Solar Group VIII LLC) at rank 7 — both already disqualified by
         // stored verdicts, both reading as top prospects.
         if (!showDisqualified && quarantine[c.id]) return false;
+        // Already reviewed (in HubSpot, passed, acquired / inactive): not
+        // something to look at next, so it gives up its place.
+        if (reviewIsDone(meta[c.id]?.reviewStatus, meta[c.id]?.hubspotCompanyId)) return false;
         if (vertical !== 'all' && c.vertical !== vertical) return false;
         if (stage !== 'all' && c.stage !== stage) return false;
         if (state !== 'all' && c.state !== state) return false;
@@ -55,9 +66,10 @@ export function Ranking() {
   }, [companies, meta, vertical, stage, state, q, quarantine, showDisqualified]);
 
   /**
-   * "High-Fit" here must mean what it means on the KPI cards — both use
-   * isHighFit (shared/scoringThresholds.ts), so the list and the card on
-   * the same Overview screen can never disagree.
+   * "High-Fit" uses the same score rule as the KPI cards (isHighFit,
+   * shared/scoringThresholds.ts). The card counts every High-Fit company;
+   * this tab lists only the ones still awaiting review, so the tab can be
+   * shorter than the card.
    */
   const limited =
     show === 'top10' ? filtered.slice(0, 10)
@@ -70,6 +82,7 @@ export function Ranking() {
     <section>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="font-mono text-[11px] uppercase tracking-widest text-slate-mid">VamosVentures Fit ranking</h2>
+        <span className="text-[11px] text-slate-mid" data-testid="ranking-awaiting-note">Awaiting review only. Companies drop off once they are in HubSpot or passed.</span>
         <div className="ml-auto flex flex-wrap gap-1 border border-line bg-panel p-0.5">
           {([['top10', 'Top 10'], ['highFit', `High-Fit (${HOT_THRESHOLD.toFixed(1)}+)`], ['all', 'All']] as const).map(([id, label]) => (
             <button key={id} onClick={() => setShow(id)} className={`rounded-[1px] px-2 py-1 text-xs transition-colors ${show === id ? 'bg-verde-soft font-semibold text-verde' : 'text-slate-mid hover:text-ink'}`}>{label}</button>
@@ -111,7 +124,7 @@ export function Ranking() {
 
       {limited.length === 0 ? (
         <p className="border border-line bg-panel px-4 py-6 text-sm text-slate-mid">
-          No companies match. Clear a filter, run Deal Discovery, or import a CSV under Settings.
+          No companies awaiting review match. Clear a filter, run Deal Discovery, or import a CSV under Settings.
         </p>
       ) : (
         <div className="overflow-x-auto border border-line bg-panel">
