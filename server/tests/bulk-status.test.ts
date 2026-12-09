@@ -52,7 +52,7 @@ describe('bulk review-queue status changes', () => {
 
   it('reports unknown ids honestly instead of silently dropping them', async () => {
     saveCompany(fixtureCompany('bulk-3'), { origin: 'user-entered', source: 'test' });
-    const res = await agent.post('/api/companies/bulk-status').send({ ids: ['bulk-3', 'does-not-exist'], status: 'Passed', actor: 'team' });
+    const res = await agent.post('/api/companies/bulk-status').send({ ids: ['bulk-3', 'does-not-exist'], status: 'Monitor', actor: 'team' });
     expect(res.status).toBe(200);
     expect(res.body.updated).toEqual(['bulk-3']);
     expect(res.body.skipped).toEqual([{ id: 'does-not-exist', reason: 'Company not found.' }]);
@@ -74,6 +74,15 @@ describe('bulk review-queue status changes', () => {
     expect(res.body.error).toBe('validation_failed');
   });
 
+  it('rejects a bulk pass — passing is a per-company review with a reason, through the HubSpot popup', async () => {
+    saveCompany(fixtureCompany('bulk-pass'), { origin: 'user-entered', source: 'test' });
+    const res = await agent.post('/api/companies/bulk-status').send({ ids: ['bulk-pass'], status: 'Passed', actor: 'team' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('validation_failed');
+    expect(companyMetaView()['bulk-pass'].reviewStatus).not.toBe('Passed'); // nothing was written
+    expect(listReviewDecisions('bulk-pass')).toHaveLength(0);
+  });
+
   it('validates input — empty id list and oversized list are rejected', async () => {
     const empty = await agent.post('/api/companies/bulk-status').send({ ids: [], status: 'Monitor' });
     expect(empty.status).toBe(400);
@@ -84,11 +93,11 @@ describe('bulk review-queue status changes', () => {
   it('requires a session — the whole-application gate covers reviewer routes too', async () => {
     saveCompany(fixtureCompany('bulk-5'), { origin: 'user-entered', source: 'test' });
     // No cookie at all: the central /api gate rejects before the handler runs.
-    const anonymous = await request(app).post('/api/companies/bulk-status').send({ ids: ['bulk-5'], status: 'Passed', actor: 'team' });
+    const anonymous = await request(app).post('/api/companies/bulk-status').send({ ids: ['bulk-5'], status: 'Monitor', actor: 'team' });
     expect(anonymous.status).toBe(401);
-    expect(companyMetaView()['bulk-5'].reviewStatus).not.toBe('Passed'); // nothing was written
+    expect(companyMetaView()['bulk-5'].reviewStatus).not.toBe('Monitor'); // nothing was written
     // Same call, signed in: still a plain reviewer action, still succeeds.
-    const res = await agent.post('/api/companies/bulk-status').send({ ids: ['bulk-5'], status: 'Passed', actor: 'team' });
+    const res = await agent.post('/api/companies/bulk-status').send({ ids: ['bulk-5'], status: 'Monitor', actor: 'team' });
     expect(res.status).toBe(200);
     expect(res.body.updated).toEqual(['bulk-5']);
   });

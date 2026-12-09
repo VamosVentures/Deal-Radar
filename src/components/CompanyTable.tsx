@@ -41,7 +41,14 @@ function isHttpUrl(url: string): boolean {
   }
 }
 
-const BULK_ACTIONS: CompanyStatus[] = ['Awaiting Review', 'Research Needed', 'Monitor', 'Passed'];
+/**
+ * No bulk "Passed" (removed 2026-12-09): a bulk pass only set the Radar
+ * status — no pass reason, nothing sent to HubSpot, company left in the
+ * Radar — and the team should review and pass companies one at a time
+ * (Add to HubSpot → a Passed/Revisit stage with its reason). The server
+ * refuses it too (BULK_STATUSES in server/routes/imports.ts).
+ */
+const BULK_ACTIONS: CompanyStatus[] = ['Awaiting Review', 'Research Needed', 'Monitor'];
 type SortMode = 'fit' | 'evidence-recency' | 'discovery-date';
 
 function hasMissingInfo(c: Company): boolean {
@@ -891,7 +898,7 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
 
   const nextStep =
     fit.exceptions.length > 0 ? 'Route to partner review — a policy exception needs sign-off before anything else.'
-    : m?.stale ? 'Stale — this record has gone unreviewed too long. Select it in the queue and use a bulk action to move it to Monitor / Passed / Research Needed.'
+    : m?.stale ? 'Stale — this record has gone unreviewed too long. Select it in the queue and use a bulk action to move it to Monitor / Research Needed, or pass it through Add to HubSpot.'
     : m?.reviewStatus === 'New' || m?.reviewStatus === 'Awaiting Review' ? 'Complete the first review: verify the website and pitch, classify the subcategory, then decide whether to track.'
     : fit.score >= HOT_THRESHOLD ? 'Prioritize: assign an owner, approve outreach, and add to HubSpot.'
     : fit.score >= TRACK_THRESHOLD ? `Track actively and close the weakest evidence gap (${[...fit.components].sort((a, b) => a.points / a.max - b.points / b.max)[0].label.toLowerCase()}).`

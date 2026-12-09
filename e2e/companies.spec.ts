@@ -121,11 +121,12 @@ test.describe('All Deals (companies review queue)', () => {
     await expect(page.getByText('Research Needed').first()).toBeVisible();
   });
 
-  test('Passed moves a company to a terminal status', async ({ page }) => {
+  test('there is no bulk pass — companies are passed one at a time through Add to HubSpot', async ({ page }) => {
     await page.goto('/companies');
-    await bulkSetStatus(page, 'E2E FinTech Fixture Co', 'Passed');
-    await page.getByText('E2E FinTech Fixture Co').click();
-    await expect(page.getByText('Passed', { exact: true }).first()).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Select E2E FinTech Fixture Co' }).check();
+    await expect(page.getByText(/\d+ selected/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Bulk: Monitor' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Bulk: Passed' })).toHaveCount(0);
   });
 
   test('possible-duplicate indicators render and can be resolved', async ({ page }) => {
