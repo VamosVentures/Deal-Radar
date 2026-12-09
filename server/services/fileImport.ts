@@ -7,8 +7,9 @@ import { isNamedCandidate, parseExtractionReply, toQueuedCandidate } from './ema
 import { FILE_IMPORT_PROMPT } from './fileImportPrompt';
 import {
   countCandidatesInBatch, createBatch, finishBatch, getBatch, insertCandidate, listRunningBatchIds,
-  recordBatchChunkDone, type IntakeBatch,
+  recordBatchChunkDone, recordBatchOutsideUsLatAm, type IntakeBatch,
 } from '../db/repos/emailIntake';
+import { intakeOutsideUsLatAm } from './intakeScreening';
 import { prepareTable, rowAsText, type PreparedTable } from '../../shared/tableFile';
 import { aiUsageSchema, costOf } from '../../shared/ai';
 
@@ -236,6 +237,7 @@ async function runFileImport(batchId: string, fileName: string, chunks: string[]
   let failedChunks = 0;
   let queued = 0;
   let dropped = 0;
+  let outsideCount = 0;
 
   const readChunk = async (index: number): Promise<void> => {
     const part = index + 1;
@@ -255,11 +257,18 @@ async function runFileImport(batchId: string, fileName: string, chunks: string[]
         if (parsed.ok) candidates = parsed.candidates;
         else if (attempt === 2) throw new Error(`Claude's reply couldn't be read as a list of companies (${parsed.error})`);
       }
+      const abroad: { name: string; place: string }[] = [];
       for (const raw of candidates ?? []) {
         if (!isNamedCandidate(raw)) { dropped += 1; continue; }
-        insertCandidate(batchId, toQueuedCandidate(raw, { fileName, submittedBy }));
+        const candidate = toQueuedCandidate(raw, { fileName, submittedBy });
+        // Non-US (non-LatAm) companies never enter the Radar (Andrew, 2026-12-09).
+        const outside = intakeOutsideUsLatAm(candidate);
+        if (outside) { abroad.push({ name: String(candidate.name), place: outside.place }); continue; }
+        insertCandidate(batchId, candidate);
         queued += 1;
       }
+      recordBatchOutsideUsLatAm(batchId, abroad);
+      outsideCount += abroad.length;
       if (injectionFlags.length > 0) {
         audit({
           provider: 'ai', mode: 'live', action: 'file-import-injection-flagged', subject: batchId, outcome: 'ok',
@@ -296,7 +305,8 @@ async function runFileImport(batchId: string, fileName: string, chunks: string[]
     provider: 'system', mode: 'local', action: 'file-import-finish', subject: batchId,
     outcome: failedChunks > 0 || unread > 0 ? 'error' : 'ok',
     detail: `"${fileName}": ${queued} candidate(s) queued for review; ${failedChunks} of ${chunks.length} part(s) failed`
-      + (unread > 0 ? `; ${unread} not attempted` : '') + (dropped > 0 ? `; ${dropped} nameless entr${dropped === 1 ? 'y' : 'ies'} dropped` : ''),
+      + (unread > 0 ? `; ${unread} not attempted` : '') + (dropped > 0 ? `; ${dropped} nameless entr${dropped === 1 ? 'y' : 'ies'} dropped` : '')
+      + (outsideCount > 0 ? `; ${outsideCount} dropped as outside the US and Latin America` : ''),
   });
 }
 

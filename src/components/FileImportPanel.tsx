@@ -269,6 +269,17 @@ export function FileImportPanel({ onProgress }: { onProgress: () => void }) {
               <span className="font-semibold">{job.fileName}</span>: {job.candidates} compan{job.candidates === 1 ? 'y' : 'ies'} added to the review queue below.
             </p>
           )}
+          {(() => {
+            // Companies the file places outside the US and Latin America are
+            // dropped, never queued (Andrew, 2026-12-09) — name them so the
+            // reviewer knows they were seen.
+            const abroad = Array.isArray(job.summary?.outsideUsLatAm) ? job.summary.outsideUsLatAm as { name: string; place: string }[] : [];
+            return abroad.length > 0 ? (
+              <p className="mt-1 text-slate-mid" data-testid="file-import-outside-us">
+                {abroad.length} skipped as outside the US and Latin America: {abroad.map((a) => `${a.name} (${a.place})`).join(', ')}.
+              </p>
+            ) : null;
+          })()}
           {job.error && (
             <pre className="mt-1 whitespace-pre-wrap border border-alerta/40 bg-alerta-soft p-2 font-mono text-[10px] text-alerta">{job.error}</pre>
           )}

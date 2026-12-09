@@ -6,6 +6,7 @@ import {
   excludedByStatusCheck, keepCompany, lastStatusCheck, runStatusCheck, statusCheckRunning, WEBSITE_DEAD_AFTER_DAYS,
 } from '../services/companyStatusCheck';
 import { audit } from '../lib/guard';
+import { excludedByGeography, keepCompanyDespiteGeography, keptByGeography } from '../services/geographyGate';
 
 /** Settings → Acquired & inactive companies. Admin only. See server/services/companyStatusCheck.ts. */
 export const companyStatusRouter = Router();
@@ -29,6 +30,21 @@ companyStatusRouter.post('/admin/company-status-check', requireAdmin, wrap(async
 
 companyStatusRouter.post('/admin/company-status-check/keep/:id', requireAdmin, wrap(async (req, res) => {
   const ok = keepCompany(req.params.id as string, resolveReviewer(req)?.label ?? 'admin');
+  if (!ok) {
+    res.status(404).json({ error: 'not-found', message: 'That company does not exist.' });
+    return;
+  }
+  res.json({ ok: true });
+}));
+
+// ── Settings → Outside US / LatAm companies (services/geographyGate.ts) ──
+
+companyStatusRouter.get('/admin/geography-gate', requireAdmin, wrap(async (_req, res) => {
+  res.json({ excluded: excludedByGeography(), kept: keptByGeography() });
+}));
+
+companyStatusRouter.post('/admin/geography-gate/keep/:id', requireAdmin, wrap(async (req, res) => {
+  const ok = keepCompanyDespiteGeography(req.params.id as string, resolveReviewer(req)?.label ?? 'admin');
   if (!ok) {
     res.status(404).json({ error: 'not-found', message: 'That company does not exist.' });
     return;

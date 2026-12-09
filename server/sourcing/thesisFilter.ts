@@ -2,7 +2,7 @@ import type { DiscoveryCandidate, DiscoveryQuery } from '../../shared/discovery'
 import { normalizeVerticalId, PREFERRED_STATES } from '../../src/data/taxonomy';
 import { checkEntityType } from './classify';
 import { excludedSectorIn } from '../../shared/excludedSectors';
-import { classifyLocation, describesLatAmFocus } from '../../shared/geography';
+import { classifyRecordedLocation, describesLatAmFocus, outsideUsLatAm } from '../../shared/geography';
 
 /**
  * Stage 1 of the sourcing funnel: THESIS ELIGIBILITY.
@@ -242,15 +242,21 @@ export function evaluateThesisEligibility(c: DiscoveryCandidate, q: DiscoveryQue
   // that NAMES a country counts as evidence; an unrecognised place is
   // unknown, and unknown never rejects. A company that describes its own
   // market as Latin America is LatAm-focused wherever its office is.
-  const country = classifyLocation(c.hqCity !== 'Unknown' ? c.hqCity : null);
+  // The state is read too, so a foreign city filed under a wrong US state
+  // ("Sydney NSW" / VA) is still caught — the same rule email and
+  // spreadsheet intake and the post-research check apply (outsideUsLatAm).
+  const hqCity = c.hqCity !== 'Unknown' ? c.hqCity : null;
+  const hqState = c.hqState !== 'Unknown' ? c.hqState : null;
+  const blocked = outsideUsLatAm(hqCity, hqState, ownDescription);
+  const country = classifyRecordedLocation(hqCity, hqState);
   const states = inScopeStates(q);
-  if (country?.region === 'other' && !describesLatAmFocus(ownDescription)) {
+  if (blocked) {
     rejections.push({
       code: 'outside-geography',
-      evidence: c.hqCity,
-      reason: `Located in ${country.place} — outside the US and Latin America, so not eligible.`,
+      evidence: [hqCity, hqState].filter(Boolean).join(', '),
+      reason: `Located in ${blocked.place} — outside the US and Latin America, so not eligible.`,
     });
-  } else if (country?.region === 'latam') {
+  } else if (country?.region === 'latam' || (country?.region === 'other' && describesLatAmFocus(ownDescription))) {
     // Eligible, and a US state list cannot apply to it.
     passed.push('outside-geography');
   } else if (!states) {

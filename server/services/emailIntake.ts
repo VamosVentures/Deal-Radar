@@ -16,7 +16,7 @@ import { officialSubcategory } from '../../src/data/taxonomy';
 import { isClassified } from '../../shared/enrichment';
 import { EMAIL_INTAKE_PROMPT } from '../../src/lib/emailIntakePrompt';
 import { VERTICAL_ID_VALUES } from '../../src/types';
-import { concernSummary, sanitizeClaudeConcerns, screenCandidate } from './intakeScreening';
+import { concernSummary, intakeOutsideUsLatAm, sanitizeClaudeConcerns, screenCandidate } from './intakeScreening';
 
 /**
  * Second intake path for messy, unstructured inbound deal-flow email text.
@@ -229,6 +229,8 @@ export interface EmailIntakeSubmitResult {
   candidates: EmailIntakeCandidate[];
   /** Raw entries with no usable name — nothing for a reviewer to act on, so these are dropped rather than queued. */
   skipped: number;
+  /** Companies the email places outside the US and Latin America — dropped, never queued (Andrew, 2026-12-09). */
+  outsideUsLatAm: { name: string; place: string }[];
 }
 
 export function submitEmailIntakeBatch(args: { reply: string; submittedBy: string }): EmailIntakeSubmitResult {
@@ -241,22 +243,30 @@ export function submitEmailIntakeBatch(args: { reply: string; submittedBy: strin
   createBatch(batchId, args.submittedBy);
 
   const candidates: EmailIntakeCandidate[] = [];
+  const outsideUsLatAm: { name: string; place: string }[] = [];
   let skipped = 0;
   for (const raw of parsed.candidates) {
     if (!isNamedCandidate(raw)) {
       skipped += 1;
       continue;
     }
-    candidates.push(insertCandidate(batchId, toQueuedCandidate(raw)));
+    const queued = toQueuedCandidate(raw);
+    const abroad = intakeOutsideUsLatAm(queued);
+    if (abroad) {
+      outsideUsLatAm.push({ name: String(queued.name), place: abroad.place });
+      continue;
+    }
+    candidates.push(insertCandidate(batchId, queued));
   }
 
   audit({
     provider: 'system', mode: 'local', action: 'email-intake-submit', subject: batchId,
     outcome: 'ok',
-    detail: `${candidates.length} candidate(s) queued for review by ${args.submittedBy}${skipped > 0 ? `; ${skipped} entr${skipped === 1 ? 'y' : 'ies'} dropped (no name)` : ''}.`,
+    detail: `${candidates.length} candidate(s) queued for review by ${args.submittedBy}${skipped > 0 ? `; ${skipped} entr${skipped === 1 ? 'y' : 'ies'} dropped (no name)` : ''}`
+      + `${outsideUsLatAm.length > 0 ? `; ${outsideUsLatAm.length} dropped as outside the US and Latin America (${outsideUsLatAm.map((o) => `${o.name}: ${o.place}`).join(', ')})` : ''}.`,
   });
 
-  return { batchId, candidates, skipped };
+  return { batchId, candidates, skipped, outsideUsLatAm };
 }
 
 // ── "Extract with Claude" ─────────────────────────────────────────
@@ -521,6 +531,16 @@ export function approveEmailIntakeCandidate(
         ? 'Pick a subcategory from the vertical\'s official list (or leave it blank) before approving.'
         : 'Fill in the company name, its vertical, and who forwarded it before approving.',
       missingFields: blockers,
+    };
+  }
+  // Non-US (non-LatAm) companies never enter the Radar (Andrew, 2026-12-09).
+  // They are dropped when the email/file is read; this catches a card a
+  // reviewer edited to a non-US location, or one queued before the rule.
+  const abroad = intakeOutsideUsLatAm(existing.extracted);
+  if (abroad) {
+    return {
+      ok: false, status: 409,
+      error: `Located in ${abroad.place}, outside the US and Latin America, so it can't be added to the Radar. Discard it, or correct the location if it's wrong.`,
     };
   }
 

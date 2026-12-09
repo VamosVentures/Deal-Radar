@@ -4,6 +4,7 @@ import { getConfig, setConfig } from '../db/repos/operations';
 import { audit } from '../lib/guard';
 import { politeFetch } from '../sourcing/politeness';
 import { isQuarantined, quarantine, unquarantine, verifyWebsite } from './issuerQualification';
+import { sweepGeography } from './geographyGate';
 import { normalizeCompanyName, normalizeDomain } from '../../shared/integrations';
 import { z } from 'zod';
 
@@ -195,7 +196,10 @@ export async function runStatusCheck(actor: string, now = () => new Date()): Pro
   };
   running = summary;
   try {
-    const queue = listCompanies().filter((c) => !CLOSED_STATUSES.includes(reviewStatusOf(c.id) ?? ''));
+    // The geography gate rides along weekly too, catching a location
+    // edited since the last research run (services/geographyGate.ts).
+    sweepGeography(undefined, `company status check (${actor})`);
+    const queue =listCompanies().filter((c) => !CLOSED_STATUSES.includes(reviewStatusOf(c.id) ?? ''));
     const worker = async () => {
       for (let c = queue.shift(); c; c = queue.shift()) {
         try {

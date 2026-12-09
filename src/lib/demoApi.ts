@@ -295,6 +295,11 @@ export const demoApi: Api = {
     keep: () => disabled(),
   },
 
+  geographyGate: {
+    get: () => Promise.resolve({ excluded: [], kept: [] }),
+    keep: () => disabled(),
+  },
+
   refresh: {
     connectors: () => Promise.resolve<{ connectors: ConnectorInfo[] }>({
       connectors: [

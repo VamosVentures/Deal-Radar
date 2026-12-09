@@ -92,10 +92,14 @@ describe('geography', () => {
     expect(flags({ ...base, city: 'Ottawa', state: 'ON' })).toContain('outside-geography');
     expect(comp({ ...base, city: 'Ottawa', state: 'ON' }, 'geo').points).toBe(0);
   });
-  it('a recorded US state is trusted even when the city looks foreign — a reviewer corrects it', () => {
-    const c = { ...base, city: 'London', state: 'FL' };
-    expect(comp(c, 'geo').points).toBe(4);
-    expect(flags(c)).not.toContain('outside-geography');
+  it('a foreign city filed under a wrong US state counts as foreign; a real US twin stays US (2026-12-09)', () => {
+    // Production: "Sydney NSW" / VA, "Bengaluru" / CA, "Delhi" / TX.
+    const wrongState = { ...base, city: 'London', state: 'FL' };
+    expect(comp(wrongState, 'geo').points).toBe(0);
+    expect(flags(wrongState)).toContain('outside-geography');
+    const twin = { ...base, city: 'Vancouver', state: 'WA' };
+    expect(comp(twin, 'geo').points).toBe(4);
+    expect(flags(twin)).not.toContain('outside-geography');
   });
   it('a company whose own market is Latin America scores as LatAm wherever it is (production: RUUF, Santiago)', () => {
     const c = { ...base, city: 'Santiago', state: '??', oneLiner: 'Managed marketplace for solar in Latam.' };

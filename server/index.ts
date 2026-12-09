@@ -5,6 +5,7 @@ import { hubspotConnected } from './services/hubspot';
 import { store } from './lib/store';
 import { closeDb } from './db/client';
 import { markInterruptedFileImports } from './services/fileImport';
+import { sweepGeography } from './services/geographyGate';
 
 const app = createApp();
 
@@ -31,6 +32,18 @@ const server = app.listen(env.PORT, () => {
 // A restart cuts off any "Import with Claude" file still being read — say so instead of showing it as running forever.
 const interrupted = markInterruptedFileImports();
 if (interrupted > 0) console.log(`[startup] ${interrupted} file import(s) were cut off by the restart and marked interrupted.`);
+
+// Companies known to be outside the US and Latin America are disqualified
+// (services/geographyGate.ts). Database only, so it runs on every start —
+// that is also how the ones already in the Radar on 2026-12-09 were handled.
+try {
+  const geo = sweepGeography(undefined, 'startup');
+  if (geo.disqualified.length > 0 || geo.restored.length > 0) {
+    console.log(`[startup] geography gate: ${geo.disqualified.length} disqualified as outside the US and Latin America, ${geo.restored.length} restored.`);
+  }
+} catch (e) {
+  console.error('[startup] geography gate failed:', (e as Error).message);
+}
 
 startScheduler(); // no-op unless RUN_SCHEDULER=true
 

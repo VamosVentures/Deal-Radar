@@ -52,6 +52,15 @@ test.describe('Settings', () => {
     await expect(page.getByText('No run yet').first()).toBeVisible();
   });
 
+  test('the Outside US / LatAm panel explains the rule and lists disqualified companies', async ({ page }) => {
+    await openSettings(page);
+    const panel = page.getByTestId('geography-gate-panel');
+    await expect(panel.getByRole('heading', { name: 'Outside US / LatAm companies' })).toBeVisible();
+    await expect(panel.getByText(/A company whose location is unknown is let in/)).toBeVisible();
+    // The seeded E2E companies are all US-based.
+    await expect(panel.getByText('No companies are currently disqualified for their location.')).toBeVisible();
+  });
+
   test('schedule configuration loads for an authenticated administrator', async ({ page }) => {
     await openSettings(page);
     await expect(page.getByText('Scheduled sourcing')).toBeVisible();

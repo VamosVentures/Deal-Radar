@@ -40,12 +40,16 @@ export function EmailIntakePanel({ onSubmitted }: { onSubmitted: () => void }) {
     }
   }
 
-  function report(res: { candidates: unknown[]; skipped: number }) {
+  function report(res: { candidates: unknown[]; skipped: number; outsideUsLatAm?: { name: string; place: string }[] }) {
+    const abroad = res.outsideUsLatAm ?? [];
     setSummary(
-      res.candidates.length === 0
-        ? 'No companies found in that email.'
-        : `${res.candidates.length} compan${res.candidates.length === 1 ? 'y' : 'ies'} added to the review queue below.`
-          + (res.skipped > 0 ? ` ${res.skipped} entr${res.skipped === 1 ? 'y' : 'ies'} had no name and were dropped.` : ''),
+      (res.candidates.length === 0
+        ? (abroad.length > 0 ? 'No companies added to the review queue.' : 'No companies found in that email.')
+        : `${res.candidates.length} compan${res.candidates.length === 1 ? 'y' : 'ies'} added to the review queue below.`)
+          + (res.skipped > 0 ? ` ${res.skipped} entr${res.skipped === 1 ? 'y' : 'ies'} had no name and were dropped.` : '')
+          + (abroad.length > 0
+            ? ` ${abroad.length} skipped as outside the US and Latin America: ${abroad.map((a) => `${a.name} (${a.place})`).join(', ')}.`
+            : ''),
     );
     onSubmitted();
   }

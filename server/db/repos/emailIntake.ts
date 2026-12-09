@@ -125,6 +125,20 @@ export function recordBatchChunkDone(id: string, error?: string | null): void {
   if (error) appendError(id, error);
 }
 
+/**
+ * Add companies dropped as outside the US and Latin America to a batch's
+ * summary (summary.outsideUsLatAm), so the import panel can name them.
+ * Read-modify-write is safe: chunk workers run on one event loop and this
+ * is synchronous.
+ */
+export function recordBatchOutsideUsLatAm(id: string, entries: { name: string; place: string }[]): void {
+  if (entries.length === 0) return;
+  const summary = getBatch(id)?.summary ?? {};
+  const prev = Array.isArray(summary.outsideUsLatAm) ? summary.outsideUsLatAm as { name: string; place: string }[] : [];
+  getDb().prepare('UPDATE email_intake_batches SET summary_json = ? WHERE id = ?')
+    .run(JSON.stringify({ ...summary, outsideUsLatAm: [...prev, ...entries] }), id);
+}
+
 export function finishBatch(id: string, status: Exclude<IntakeBatchStatus, 'running'>, error?: string | null): void {
   getDb().prepare('UPDATE email_intake_batches SET status = ?, finished_at = ? WHERE id = ?').run(status, now(), id);
   if (error) appendError(id, error);
