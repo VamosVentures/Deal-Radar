@@ -113,8 +113,13 @@ importsRouter.post('/companies/imported/clear', wrap(async (req, res) => {
  * exactly like an individual status change would. Partial failures
  * (unknown id, already synced to HubSpot) are reported honestly, never
  * silently dropped or silently forced through.
+ *
+ * 'Passed' is excluded too (2026-12-09): passing a company is a
+ * per-company review — a Passed/Revisit HubSpot stage with its required
+ * pass reason, through the HubSpot popup. A bulk pass only flipped the
+ * Radar status, sent nothing to HubSpot and recorded no reason.
  */
-const BULK_STATUSES = ['Awaiting Review', 'Research Needed', 'Monitor', 'Passed'] as const;
+const BULK_STATUSES = ['Awaiting Review', 'Research Needed', 'Monitor'] as const;
 importsRouter.post('/companies/:id/remove', wrap(async (req, res) => {
   const reviewer = resolveReviewer(req);
   if (!reviewer) {
