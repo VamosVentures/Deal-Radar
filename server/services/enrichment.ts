@@ -10,6 +10,7 @@ import { politeFetch, RequestBudget } from '../sourcing/politeness';
 import { parseFormD } from '../sourcing/formd';
 import { isThinPage, readableText } from '../sourcing/pageSignals';
 import { getQualification } from './issuerQualification';
+import { sweepGeography } from './geographyGate';
 import { recordYcPendingEvidence } from './pendingEvidence';
 import { discoverOfficialWebsite, findInYc } from './corroborate';
 import {
@@ -1707,6 +1708,14 @@ export async function runEnrichment(opts: EnrichmentOptions): Promise<Enrichment
 
   if (opts.apply) {
     completeEnrichmentRun(runId, totals, sourceErrors, status);
+    // Research often records a company's HQ for the first time. One now
+    // known to be outside the US and Latin America is disqualified
+    // (Andrew, 2026-12-09) — see services/geographyGate.ts.
+    try {
+      sweepGeography(companies.map((c) => c.id), `research run ${runId}`);
+    } catch (e) {
+      audit({ provider: 'system', mode: 'local', action: 'geography-sweep-failed', subject: runId, outcome: 'error', detail: (e as Error).message.slice(0, 300) });
+    }
     audit({
       provider: 'system', mode: 'local', action: 'enrichment-run', subject: runId, outcome: 'ok',
       detail: `${mode}; ${totals.companiesAttempted} companies; `

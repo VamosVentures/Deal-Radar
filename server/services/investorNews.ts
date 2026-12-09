@@ -1,3 +1,4 @@
+import { outsideUsLatAm } from '../../shared/geography';
 import { collectInvestorEvents, configuredInvestorFeeds, describeInvestorRun, type InvestorRunReport } from '../sourcing/adapters/investorNews';
 import { eventIdentity, type FundingEvent } from '../sourcing/fundingEvent';
 import type { InvestorReasonCode } from '../sourcing/investorAnnouncement';
@@ -249,6 +250,9 @@ function persistInvestorEvent(
       imported: true as const,
     });
     if (!parsed.success) return null;
+
+    // Non-US (non-LatAm) companies never enter the Radar (Andrew, 2026-12-09).
+    if (outsideUsLatAm(parsed.data.city, parsed.data.state, `${parsed.data.name} ${parsed.data.oneLiner}`)) return null;
 
     saveCompany(parsed.data, {
       origin: 'extracted',

@@ -3,6 +3,7 @@ import { store } from '../lib/store';
 import { audit } from '../lib/guard';
 import { portfolioCompanySchema, verifiedIdentitySchema } from '../../shared/integrations';
 import { VERTICAL_ID_VALUES } from '../../shared/discovery';
+import { outsideUsLatAm } from '../../shared/geography';
 import { EMPTY_CATEGORY, subverticalLabelsForSector } from '../enrichment/verticalClassifier';
 import {
   addPossibleDuplicate, clearCsvImportedCompanies, countCsvImportedCompanies, listCompanies, matchRecords, saveCompany,
@@ -312,6 +313,15 @@ export function importCompaniesCsv(csvText: string): ImportReport {
   }
 
   rows.forEach((row, i) => {
+    // Non-US (non-LatAm) companies never enter the Radar (Andrew, 2026-12-09).
+    const abroad = outsideUsLatAm(row.city, row.state, [row.name, row.oneLiner].filter(Boolean).join(' \n '));
+    if (abroad) {
+      report.skipped.push({
+        row: i + 2, // 1-based + header
+        issues: [`${row.name || 'This company'} is located in ${abroad.place}, outside the US and Latin America, so it was not imported.`],
+      });
+      return;
+    }
     const candidate = {
       id: `imported-${slug(row.name ?? `row-${i}`)}`,
       name: row.name,
@@ -354,7 +364,7 @@ export function importCompaniesCsv(csvText: string): ImportReport {
   audit({
     provider: 'system', mode: 'local', action: 'csv-import', subject: 'local-csv',
     outcome: report.skipped.length === 0 ? 'ok' : 'blocked',
-    detail: `${report.imported}/${report.total} rows imported; ${report.skipped.length} rejected by validation`,
+    detail: `${report.imported}/${report.total} rows imported; ${report.skipped.length} rejected (validation, or outside the US and Latin America)`,
   });
   return report;
 }

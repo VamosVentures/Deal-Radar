@@ -1,3 +1,4 @@
+import { outsideUsLatAm } from '../../shared/geography';
 import { politeFetch } from '../sourcing/politeness';
 import { isSafeExternalUrlResolved } from '../lib/http';
 import { checkEntityType } from '../sourcing/classify';
@@ -337,6 +338,9 @@ function persistEvent(event: FundingEvent, website: WebsiteResolution, today: st
     imported: true as const,
   });
   if (!parsed.success) return null;
+
+  // Non-US (non-LatAm) companies never enter the Radar (Andrew, 2026-12-09).
+  if (outsideUsLatAm(parsed.data.city, parsed.data.state, `${parsed.data.name} ${parsed.data.oneLiner}`)) return null;
 
   const match = matchCompany({ name: parsed.data.name, domain: parsed.data.website ?? null }, matchRecords());
   const record = match.kind === 'exact' && match.record ? { ...parsed.data, id: match.record.id } : parsed.data;

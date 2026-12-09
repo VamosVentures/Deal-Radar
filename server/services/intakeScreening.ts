@@ -1,5 +1,5 @@
 import { excludedSectorIn } from '../../shared/excludedSectors';
-import { classifyRecordedLocation, describesLatAmFocus } from '../../shared/geography';
+import { outsideUsLatAm } from '../../shared/geography';
 import { excludedBusinessIn, inactiveIn, matureStageIn } from '../sourcing/thesisFilter';
 
 /**
@@ -130,8 +130,8 @@ function ruleConcerns(extracted: Record<string, unknown>): FitConcern[] {
       reason: `States ${mature.label}, past the pre-seed to Series A range Vamos invests in.`,
     });
   }
-  const location = classifyRecordedLocation(str(extracted.city), str(extracted.state));
-  if (location?.region === 'other' && !describesLatAmFocus(`${oneLiner} ${quote}`)) {
+  const location = intakeOutsideUsLatAm(extracted);
+  if (location) {
     out.push({
       code: 'outside-geography', label: FIT_CONCERN_LABELS['outside-geography'], by: 'rules',
       evidence: [str(extracted.city), str(extracted.state)].filter(Boolean).join(', '),
@@ -153,6 +153,24 @@ function ruleConcerns(extracted: Record<string, unknown>): FitConcern[] {
     });
   }
   return out;
+}
+
+/**
+ * Where an intake candidate (email or spreadsheet) is known to be, when
+ * that is outside the US and Latin America — or null. Unlike the other
+ * concerns this one BLOCKS (Andrew, 2026-12-09): such a company is dropped
+ * when the email or file is read, never queued, and refused on approve if
+ * a reviewer's edit gives a queued card a non-US location. Only the
+ * location the email/file STATES counts (the rules check, not Claude's
+ * own outside-geography concern, which may be about a market rather than
+ * an office). An unstated location never blocks.
+ */
+export function intakeOutsideUsLatAm(extracted: Record<string, unknown>): { place: string } | null {
+  const firstEvidence = Array.isArray(extracted.evidence) ? (extracted.evidence[0] as Record<string, unknown> | undefined) : undefined;
+  const claim = str(firstEvidence?.claim);
+  const quote = (claim.startsWith('Listed in the uploaded file') ? '' : claim) || str(extracted.quote);
+  const loc = outsideUsLatAm(str(extracted.city), str(extracted.state), [str(extracted.name), str(extracted.oneLiner), quote].join(' \n '));
+  return loc ? { place: loc.place } : null;
 }
 
 /** Rule concerns first, then any Claude concern of a kind the rules didn't already find. */

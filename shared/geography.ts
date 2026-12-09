@@ -4,6 +4,11 @@
  * 2026-12-01): LatAm-focused companies are eligible; other non-US
  * companies are not.
  *
+ * Since 2026-12-09 that rule BLOCKS: a company known to be outside the US
+ * and Latin America never enters the Radar — not from sourcing, email or
+ * a spreadsheet — and one research later places abroad is disqualified
+ * (server/services/geographyGate.ts). See outsideUsLatAm below.
+ *
  * Deliberately conservative, like every other location rule in Deal
  * Radar: a place is classified only when its text names a country (or an
  * unambiguous LatAm city). Anything else returns null — "unknown", never
@@ -50,6 +55,9 @@ const OTHER_COUNTRIES = [
   'Indonesia', 'Vietnam', 'Philippines', 'Malaysia', 'Thailand', 'Pakistan', 'Bangladesh', 'Hong Kong', 'Taiwan',
   'Sri Lanka', 'Nepal', 'Kazakhstan', 'Russia', 'Serbia', 'Slovenia', 'Croatia', 'Bulgaria', 'Cyprus', 'Luxembourg',
   'Jordan', 'Lebanon', 'Kuwait', 'Bahrain', 'Oman', 'Senegal', 'Gabon', 'Ethiopia', 'Rwanda', 'Uganda', 'Tanzania',
+  'Slovakia', 'Malta', 'Monaco', 'Liechtenstein', 'Albania', 'Bosnia and Herzegovina', 'North Macedonia', 'Montenegro',
+  'Moldova', 'Belarus', 'Armenia', 'Azerbaijan', 'Uzbekistan', 'Mongolia', 'Cambodia', 'Myanmar', 'Tunisia', 'Algeria',
+  'Zimbabwe', 'Zambia', 'Mozambique', 'Cameroon', "Côte d'Ivoire", 'Ivory Coast', 'Botswana', 'Namibia', 'Iraq', 'Macau',
   // "Georgia" is left out on purpose: it is also a US state.
 ];
 
@@ -69,7 +77,37 @@ const OTHER_CITIES = [
   'Zurich', 'Zürich', 'Geneva', 'Madrid', 'Barcelona', 'Lisbon', 'Ljubljana', 'Tallinn', 'Prague', 'Edinburgh',
   'Nottingham', 'Dubai', 'Abu Dhabi', 'Riyadh', 'Istanbul', 'Shanghai', 'Beijing', 'Shenzhen', 'Taipei',
   'Kuala Lumpur', 'Bangkok', 'Manila', 'Ho Chi Minh City',
+  // Added 2026-12-09 (production records the list missed: Dakar, Rotherham,
+  // Brno, Bremen), plus other common startup cities. Same rule as above:
+  // no city that is also a real US startup location (Athens, Warsaw,
+  // Moscow, Valencia, Durham, Lancaster, Kingston, Hamilton…).
+  'Dakar', 'Rotherham', 'Brno', 'Bremen', 'Frankfurt', 'Cologne', 'Köln', 'Stuttgart', 'Düsseldorf', 'Leipzig',
+  'Dresden', 'Lyon', 'Marseille', 'Toulouse', 'Milan', 'Milano', 'Turin', 'Torino', 'Kraków', 'Krakow', 'Wrocław',
+  'Budapest', 'Bucharest', 'Vilnius', 'Riga', 'Kyiv', 'Kiev', 'Lviv', 'Belgrade', 'Zagreb', 'Bratislava', 'Brussels',
+  'Antwerp', 'Ghent', 'Rotterdam', 'The Hague', 'Eindhoven', 'Utrecht', 'Basel', 'Lausanne', 'Gothenburg', 'Malmö',
+  'Aarhus', 'Espoo', 'Porto', 'Seville', 'Bilbao', 'Glasgow', 'Bristol', 'Leeds', 'Sheffield', 'Liverpool', 'Belfast',
+  'Cork', 'Galway', 'Reykjavik', 'Haifa', 'Jerusalem', 'Ahmedabad', 'Kolkata', 'Jaipur', 'Kochi', 'Chandigarh',
+  'Karachi', 'Lahore', 'Islamabad', 'Dhaka', 'Colombo', 'Kathmandu', 'Osaka', 'Kyoto', 'Fukuoka', 'Busan', 'Hangzhou',
+  'Guangzhou', 'Chengdu', 'Hanoi', 'Bandung', 'Brisbane', 'Adelaide', 'Canberra', 'Auckland', 'Wellington',
+  'Edmonton', 'Winnipeg', 'Mississauga', 'Kitchener', 'Doha', 'Muscat', 'Amman', 'Beirut', 'Casablanca', 'Tunis',
+  'Addis Ababa', 'Kampala', 'Dar es Salaam', 'Abuja', 'Pretoria', 'Almaty', 'Tbilisi', 'Yerevan', 'Ankara',
 ];
+
+/**
+ * Listed foreign cities that ALSO name a real US place, with the states
+ * where they do. With one of these states the record is a US company
+ * ("Vancouver, WA"); with any other US state the city wins — "Sydney NSW"
+ * filed under VA or "Bengaluru" under CA is a wrongly entered state, not
+ * a US company (three such records in production, 2026-12-09).
+ */
+const US_TWINS: Record<string, string[]> = {
+  vancouver: ['WA'], london: ['KY', 'OH'], paris: ['TX', 'TN', 'KY', 'IL'], delhi: ['NY', 'CA'], toronto: ['OH'],
+  geneva: ['NY', 'IL', 'OH'], hamburg: ['NY'], munich: ['ND'], edinburgh: ['IN'], lisbon: ['ME', 'OH'],
+  madrid: ['IA', 'NM'], oslo: ['MN'], stockholm: ['WI'], copenhagen: ['NY'], amsterdam: ['NY'], montreal: ['WI'],
+  ottawa: ['IL', 'KS', 'OH'], cairo: ['IL', 'GA'], manila: ['UT'], bristol: ['CT', 'TN', 'VA', 'PA', 'RI'],
+  glasgow: ['KY', 'MT'], belfast: ['ME'], milan: ['TN', 'MI', 'OH'], frankfurt: ['KY', 'IL'], liverpool: ['NY'],
+  leeds: ['AL'], brussels: ['WI'], dresden: ['OH'], antwerp: ['OH'], cologne: ['MN'],
+};
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const asSet = (xs: string[]) => new Set(xs.map(fold));
@@ -85,7 +123,8 @@ const OTHER_SET = asSet([...OTHER_COUNTRIES, ...OTHER_CITIES]);
  * Returns null when no part names a known country or city.
  */
 export function classifyLocation(raw: string | null | undefined): LocationClassification | null {
-  const parts = (raw ?? '').split(',').map((p) => p.trim()).filter(Boolean).reverse();
+  // Commas, and spaced dashes ("Dubai - United Arab Emirates"), separate parts.
+  const parts = (raw ?? '').split(/,|\s[-–—]\s/).map((p) => p.trim()).filter(Boolean).reverse();
   for (const part of parts) {
     for (const k of new Set([fold(part), fold(part.replace(/\s+[A-Z]{2,3}$/, ''))])) {
       if (US_SET.has(k)) return { region: 'us', place: part };
@@ -111,17 +150,43 @@ const NON_US_STATE_CODES: Record<string, string> = {
 
 /**
  * Classify a company record's location from its city AND state fields.
- * A recorded US state means US (the state rules apply); a non-US code in
- * the state field ("UK", "ON") means that country; otherwise the city is
- * read. A US state is trusted even when the city looks foreign ("London /
- * TX") — a recorded state is a human's or a source's statement, and
- * overriding it silently would be a guess; a reviewer corrects it.
+ * A non-US code in the state field ("UK", "ON") means that country. A US
+ * state means US — unless the city is a listed foreign city or names a
+ * foreign country and is not a known US twin in that state: then the city
+ * wins. Before 2026-12-09 a US state always won, which let "Sydney NSW /
+ * VA", "Bengaluru / CA" and "Delhi / TX" through as US companies; now
+ * that a non-US location blocks a company, a state that contradicts an
+ * unambiguous city is the error, not the city. "Vancouver / WA" and
+ * "London / KY" stay US (US_TWINS). Otherwise the city is read.
  */
 export function classifyRecordedLocation(city: string | null | undefined, state: string | null | undefined): LocationClassification | null {
   const st = (state ?? '').trim().toUpperCase();
-  if (US_STATE_CODES.has(st)) return { region: 'us', place: st };
   if (NON_US_STATE_CODES[st]) return { region: 'other', place: NON_US_STATE_CODES[st] };
-  return classifyLocation(city);
+  const fromCity = classifyLocation(city);
+  if (US_STATE_CODES.has(st)) {
+    const twinStates = fromCity ? US_TWINS[fold(fromCity.place.replace(/\s+[A-Z]{2,3}$/, ''))] ?? [] : [];
+    if (fromCity?.region === 'other' && !twinStates.includes(st)) return fromCity;
+    return { region: 'us', place: st };
+  }
+  return fromCity;
+}
+
+/**
+ * The blocking rule (Andrew, 2026-12-09): the place a company is known to
+ * be in when that place is outside the US and Latin America, or null when
+ * the company may enter the Radar. `description` is what the company says
+ * it is (name + one-liner): a company that describes its own market as
+ * Latin America is eligible wherever its office is. An unknown location
+ * is never blocked.
+ */
+export function outsideUsLatAm(
+  city: string | null | undefined,
+  state: string | null | undefined,
+  description: string,
+): LocationClassification | null {
+  const loc = classifyRecordedLocation(city, state);
+  if (loc?.region !== 'other' || describesLatAmFocus(description)) return null;
+  return loc;
 }
 
 /** A company that describes its own market as Latin America is LatAm-focused wherever its office is. */

@@ -7,6 +7,12 @@ export interface CompanyStatusView {
   excluded: { id: string; name: string; reason: string; at: string }[];
   websiteDeadAfterDays: number;
 }
+
+/** GET /api/admin/geography-gate — companies disqualified as outside the US and Latin America. */
+export interface GeographyGateView {
+  excluded: { id: string; name: string; reason: string; at: string }[];
+  kept: { id: string; name: string; by: string; at: string }[];
+}
 import type { TractionState } from '../../shared/traction';
 
 /**
@@ -364,6 +370,12 @@ const liveApi = {
     keep: (id: string) => call<{ ok: boolean }>(`/api/admin/company-status-check/keep/${encodeURIComponent(id)}`, { method: 'POST', body: '{}' }),
   },
 
+  /** Companies disqualified as outside the US and Latin America (Settings). */
+  geographyGate: {
+    get: () => call<GeographyGateView>('/api/admin/geography-gate'),
+    keep: (id: string) => call<{ ok: boolean }>(`/api/admin/geography-gate/keep/${encodeURIComponent(id)}`, { method: 'POST', body: '{}' }),
+  },
+
   refresh: {
     connectors: () => call<{ connectors: ConnectorInfo[] }>('/api/refresh/connectors'),
     setEnabled: (id: string, enabled: boolean) =>
@@ -584,13 +596,13 @@ const liveApi = {
    */
   emailIntake: {
     submitBatch: (reply: string) =>
-      call<{ batchId: string; skipped: number; candidates: EmailIntakeCandidate[] }>('/api/companies/import-email/batches', {
+      call<{ batchId: string; skipped: number; outsideUsLatAm?: { name: string; place: string }[]; candidates: EmailIntakeCandidate[] }>('/api/companies/import-email/batches', {
         method: 'POST',
         body: JSON.stringify({ reply }),
       }),
     /** Send the raw email to Claude server-side (needs an AI key); same result shape as submitBatch. */
     extractFromEmail: (email: string) =>
-      call<{ batchId: string; skipped: number; candidates: EmailIntakeCandidate[] }>('/api/companies/import-email/extract', {
+      call<{ batchId: string; skipped: number; outsideUsLatAm?: { name: string; place: string }[]; candidates: EmailIntakeCandidate[] }>('/api/companies/import-email/extract', {
         method: 'POST',
         body: JSON.stringify({ email }),
       }),

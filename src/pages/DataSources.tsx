@@ -17,6 +17,7 @@ import { EmailIntakeQueue } from '../components/EmailIntakeQueue';
 import { FileImportPanel } from '../components/FileImportPanel';
 import { ReviewDigestPanel } from '../components/ReviewDigestPanel';
 import { CompanyStatusPanel } from '../components/CompanyStatusPanel';
+import { GeographyGatePanel } from '../components/GeographyGatePanel';
 import { useIntegrations } from '../store/integrations';
 import { api, type AuthStatus } from '../lib/api';
 
@@ -130,6 +131,8 @@ export function DataSources() {
           <ReviewDigestPanel />
 
           <CompanyStatusPanel />
+
+          <GeographyGatePanel />
 
           <SourceHealthPanel />
           <SourceAnalyticsPanel />
