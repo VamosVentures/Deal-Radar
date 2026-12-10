@@ -82,7 +82,6 @@ export function Ranking() {
     <section>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="font-mono text-[11px] uppercase tracking-widest text-slate-mid">VamosVentures Fit ranking</h2>
-        <span className="text-[11px] text-slate-mid" data-testid="ranking-awaiting-note">Awaiting review only. Companies drop off once they are in HubSpot or passed.</span>
         <div className="ml-auto flex flex-wrap gap-1 border border-line bg-panel p-0.5">
           {([['top10', 'Top 10'], ['highFit', `High-Fit (${HOT_THRESHOLD.toFixed(1)}+)`], ['all', 'All']] as const).map(([id, label]) => (
             <button key={id} onClick={() => setShow(id)} className={`rounded-[1px] px-2 py-1 text-xs transition-colors ${show === id ? 'bg-verde-soft font-semibold text-verde' : 'text-slate-mid hover:text-ink'}`}>{label}</button>

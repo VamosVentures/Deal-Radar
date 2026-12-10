@@ -120,8 +120,10 @@ export function Overview() {
   };
 
 
+  // Full sector names on the chart (Andrew, 2026-12-09): "Health & Wellness",
+  // "Future of Work", "Sustainability" instead of the short forms.
   const mix = VERTICALS.map((v) => ({
-    name: v.short,
+    name: v.name,
     count: companies.filter((c) => c.vertical === v.id).length,
   }));
 
