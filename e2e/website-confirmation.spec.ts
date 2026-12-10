@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { expandCompanyDetail } from './expand-detail';
 import { E2E_BACKEND_PORT } from './env';
 
 /**
@@ -19,7 +20,8 @@ import { E2E_BACKEND_PORT } from './env';
 async function openFixtureDetail(page: import('@playwright/test').Page) {
   await page.goto('/companies');
   await page.getByText('E2E Health Fixture Co').click();
-  await expect(page.getByText(/VamosVentures Fit Score:/)).toBeVisible();
+  await expandCompanyDetail(page);
+  await expect(page.getByText('VamosVentures Fit Score', { exact: true }).first()).toBeVisible();
 }
 
 test.describe('Manual website confirmation', () => {

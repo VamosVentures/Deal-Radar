@@ -9,7 +9,7 @@ import { assessQuality } from '../../shared/qualitySignals';
 import { HOT_THRESHOLD, TRACK_THRESHOLD } from '../../shared/scoringThresholds';
 import { downloadCsv } from '../lib/csvDownload';
 import { verticalById, VERTICALS } from '../data/taxonomy';
-import { ExceptionBadge, FounderLine, ProvenanceTag, ScoreGauge, type ProvenanceKind } from './ui';
+import { ExceptionBadge, FounderLine, ScoreGauge, type ProvenanceKind } from './ui';
 import { EnrichmentPanel, StageCell, VerticalCell } from './Enrichment';
 import { formatHq, formatSource } from '../lib/companySource';
 import { HubSpotModal } from './HubSpotModal';
@@ -783,8 +783,13 @@ function RadarEmptyGlyph() {
   );
 }
 
-/** One fact row: label, value (or an honest "Missing"), and its provenance — reused across memo sections. */
-function FactRow({ label, value, kind, href }: { label: string; value: string | null; kind?: ProvenanceKind | null; href?: string }) {
+/**
+ * One fact row: label and value, or a dash when nothing is recorded.
+ * The provenance tags ("user-entered", "extracted public info", "missing")
+ * were removed on 2026-12-09 to cut clutter for reviewers (Andrew); the
+ * provenance itself is still stored.
+ */
+function FactRow({ label, value, href }: { label: string; value: string | null; href?: string }) {
   return (
     <div className="flex items-baseline gap-2 py-1">
       <span className="w-36 shrink-0 font-mono text-[10px] uppercase tracking-wider text-slate-mid">{label}</span>
@@ -795,27 +800,53 @@ function FactRow({ label, value, kind, href }: { label: string; value: string | 
           ) : (
             <span className={value.toLowerCase().includes('unknown') ? 'italic text-slate-mid' : 'text-ink'}>{value}</span>
           )}
-          {kind && <ProvenanceTag kind={kind} />}
         </span>
       ) : (
-        <ProvenanceTag kind="missing" />
+        <span className="text-slate-mid" aria-label="Not recorded">—</span>
       )}
     </div>
   );
 }
 
-/** A memo section: an id for the table of contents, a mono section number, and a title. */
-function MemoSection({ n, id, title, flag, children }: { n: string; id: string; title: string; flag?: boolean; children: ReactNode }) {
+/**
+ * A memo section: an id for the table of contents, a mono section number,
+ * and a title. `collapsible` sections start closed and open on a click
+ * on their title (Andrew, 2026-12-09: on opening a company a reviewer sees
+ * only the fit score, Team actions and Company overview).
+ */
+function MemoSection({ n, id, title, flag, collapsible = false, children }: { n?: string; id: string; title: string; flag?: boolean; collapsible?: boolean; children: ReactNode }) {
+  const heading = (
+    <>
+      {collapsible && <span className="inline-block text-slate-mid transition-transform group-open:rotate-90" aria-hidden>▸</span>}
+      {n && <span className="text-marigold">{n}</span>}
+      {title}
+      {flag && <span className="inline-block h-1.5 w-1.5 rounded-full bg-alerta" aria-hidden title="Needs attention" />}
+    </>
+  );
+  if (collapsible) {
+    return (
+      <details id={id} className="group scroll-mt-16 border-t border-line py-3 first:border-t-0 first:pt-0" data-testid="memo-section">
+        <summary className="flex cursor-pointer list-none items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-slate-mid hover:text-ink [&::-webkit-details-marker]:hidden">
+          {heading}
+        </summary>
+        <div className="pt-3">{children}</div>
+      </details>
+    );
+  }
   return (
     <section id={id} className="scroll-mt-16 border-t border-line py-5 first:border-t-0 first:pt-0">
       <h3 className="mb-3 flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-slate-mid">
-        <span className="text-marigold">{n}</span>
-        {title}
-        {flag && <span className="inline-block h-1.5 w-1.5 rounded-full bg-alerta" aria-hidden title="Needs attention" />}
+        {heading}
       </h3>
       {children}
     </section>
   );
+}
+
+/** Open the collapsed section a table-of-contents link points at, before the jump. */
+function openSection(id: string) {
+  const el = document.getElementById(id);
+  if (el instanceof HTMLDetailsElement) el.open = true;
 }
 
 const TOC: { id: string; label: string }[] = [
@@ -826,6 +857,7 @@ const TOC: { id: string; label: string }[] = [
   { id: 'evidence', label: 'Evidence' },
   { id: 'risks', label: 'Risks & open questions' },
   { id: 'recommendation', label: 'Recommendation' },
+  { id: 'traction', label: 'Traction review' },
   { id: 'ai-analysis', label: 'AI analysis' },
   { id: 'provenance', label: 'Review history' },
 ];
@@ -942,33 +974,11 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
             <div className="mt-0.5 flex items-baseline gap-2">
               <span className="font-display text-3xl font-bold leading-none text-ink">{fit.score.toFixed(1)}</span>
               <span className="font-mono text-xs text-slate-mid">/10</span>
-              {fit.provisional && (
-                <span className="ml-auto rounded-[2px] bg-marigold-soft px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-marigold">
-                  Provisional
-                </span>
-              )}
             </div>
-            {fit.provisional && (
-              <p className="mt-1.5 text-[10px] leading-relaxed text-marigold">
-                {fit.provisionalReason}
-              </p>
-            )}
-            <div className="mt-2 space-y-1 border-t border-line pt-2 font-mono text-[10px] text-slate-mid">
-              <div className="flex items-center justify-between gap-2">
-                <span>VamosVentures Fit Score:</span><span className="text-ink">{fit.score.toFixed(1)}/10</span>
-              </div>
-              {/*
-                Model-assessable %, evidence confidence, and the scoring
-                model version were removed from this panel. They describe
-                how the number was computed, not the company, and a
-                reviewer deciding whether to take a meeting has no action
-                to take on any of them.
-
-                The per-component breakdown below still shows which parts
-                could not be judged and why, which is the same
-                information at the altitude where it is actionable.
-              */}
-            </div>
+            {/* The "Provisional" tag and its explanation were removed here
+                (Andrew, 2026-12-09): too much text for a reviewer. Which
+                components could not be judged is still in Thesis fit. */}
+            {/* The small repeat of the score ("VamosVentures Fit Score: 5.4/10") was removed (Andrew, 2026-12-09): the large number above already says it. */}
             <div className="mt-2 flex flex-wrap gap-1 border-t border-line pt-2">
               {m?.reviewStatus && <span className="rounded-[2px] bg-marigold-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-marigold">{m.reviewStatus}</span>}
               {m?.stale && (
@@ -982,7 +992,6 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
           {/* Team actions sit directly under the fit score (Andrew, 2026-11-18). */}
           <div className="mt-3 border border-line bg-panel px-3.5 py-3">
             <div className="font-mono text-[10px] uppercase tracking-wider text-slate-mid">Team actions</div>
-            <p className="mt-1 text-[10px] leading-relaxed text-slate-mid">Every external step gets a human review screen first.</p>
             <div className="mt-2 flex flex-col gap-1.5">
               <button
                 className={`${btnPrimary} w-full`}
@@ -999,8 +1008,11 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
           {/* Opportunity status. Deliberately adjacent to the fit score:
               a high score on a company that is not raising is not a deal,
               and the two facts belong side by side. */}
-          <div className="mt-3 border border-line bg-panel px-3.5 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-slate-mid">Opportunity status</div>
+          <details className="group mt-3 border border-line bg-panel px-3.5 py-3" data-testid="opportunity-status">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-mid hover:text-ink [&::-webkit-details-marker]:hidden">
+              <span className="inline-block transition-transform group-open:rotate-90" aria-hidden>▸</span>
+              Opportunity status
+            </summary>
             <div className="mt-1.5">
               <OpportunityBadges opportunity={opportunity} qualification={qualification} quarantined={quarantined} />
             </div>
@@ -1033,20 +1045,25 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
                 />
               </div>
             </div>
-          </div>
+          </details>
 
-          <nav aria-label="Memo sections" className="mt-3 hidden border border-line bg-panel px-3.5 py-3 lg:block">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-slate-mid">On this record</div>
+          <nav aria-label="Memo sections" className="mt-3 hidden lg:block">
+            <details className="group border border-line bg-panel px-3.5 py-3" data-testid="on-this-record">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-mid hover:text-ink [&::-webkit-details-marker]:hidden">
+              <span className="inline-block transition-transform group-open:rotate-90" aria-hidden>▸</span>
+              On this record
+            </summary>
             <ul className="mt-1.5 space-y-1">
               {TOC.map((t) => (
                 <li key={t.id}>
-                  <a href={`#${c.id}-${t.id}`} className="flex items-center gap-1.5 text-xs text-slate-mid transition-colors hover:text-marigold">
+                  <a href={`#${c.id}-${t.id}`} onClick={() => openSection(`${c.id}-${t.id}`)} className="flex items-center gap-1.5 text-xs text-slate-mid transition-colors hover:text-marigold">
                     {t.id === 'risks' && hasOpenQuestions && <span className="h-1 w-1 rounded-full bg-alerta" aria-hidden />}
                     {t.label}
                   </a>
                 </li>
               ))}
             </ul>
+            </details>
           </nav>
         </aside>
 
@@ -1057,32 +1074,21 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
 
           <MemoSection n="01" id={`${c.id}-overview`} title="Company overview">
             <div className="grid gap-x-6 sm:grid-cols-2">
-              {overviewFacts.map((f) => <FactRow key={f.label} label={f.label} value={f.value} kind={f.field ? originKind(f.field) : null} href={f.href} />)}
+              {overviewFacts.map((f) => <FactRow key={f.label} label={f.label} value={f.value} href={f.href} />)}
             </div>
           </MemoSection>
 
           <MemoSection
             n="02"
             id={`${c.id}-thesis-fit`}
+            collapsible
             title={`Thesis fit — ${fit.score.toFixed(1)}/10 from ${fit.assessablePoints} assessable pts (${Math.round(fit.completeness * 100)}% of the model)`}
           >
-            <p className="mb-2.5 text-xs text-slate-mid">
-              Scored over the components that could be judged from what is on record. Components marked{' '}
-              <span className="font-mono text-[10px] uppercase text-marigold">not assessed</span> are excluded from the
-              score entirely rather than counted as zero — they are gaps in our data, not findings against the company.
-            </p>
             <ul className="space-y-2.5">
               {fit.components.map((comp) => (
                 <li key={comp.key} className={comp.assessable ? '' : 'opacity-70'}>
                   <div className="flex items-baseline justify-between gap-2 text-sm">
-                    <span className="font-medium text-ink">
-                      {comp.label}
-                      {!comp.assessable && (
-                        <span className="ml-1.5 rounded-[2px] border border-marigold/40 px-1 font-mono text-[9px] uppercase text-marigold">
-                          not assessed
-                        </span>
-                      )}
-                    </span>
+                    <span className="font-medium text-ink">{comp.label}</span>
                     <span className="font-mono text-xs font-semibold tabular-nums">
                       {comp.assessable ? `${comp.points}/${comp.max}` : `— /${comp.max}`}
                     </span>
@@ -1107,7 +1113,7 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
             )}
           </MemoSection>
 
-          <MemoSection n="03" id={`${c.id}-founders`} title="Founders, sector & stage">
+          <MemoSection n="03" id={`${c.id}-founders`} collapsible title="Founders, sector & stage">
             {/*
               The enrichment panel leads, because it is the sourced view:
               every field carries its resolution state, the evidence, the
@@ -1134,9 +1140,9 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
             </p>
           </MemoSection>
 
-          <MemoSection n="04" id={`${c.id}-funding-traction`} title="Funding & traction">
+          <MemoSection n="04" id={`${c.id}-funding-traction`} collapsible title="Funding & traction">
             <div className="grid gap-x-6 sm:grid-cols-2">
-              {fundingFacts.map((f) => <FactRow key={f.label} label={f.label} value={f.value} kind={f.field ? originKind(f.field) : null} />)}
+              {fundingFacts.map((f) => <FactRow key={f.label} label={f.label} value={f.value} />)}
             </div>
             <div className="mt-2.5 border-t border-line pt-2.5">
               <span className="font-mono text-[10px] uppercase tracking-wider text-slate-mid">Traction signal</span>
@@ -1148,7 +1154,7 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
             </div>
           </MemoSection>
 
-          <MemoSection n="05" id={`${c.id}-evidence`} title={`Evidence & source URLs (${c.evidence.length})`}>
+          <MemoSection n="05" id={`${c.id}-evidence`} collapsible title={`Evidence & source URLs (${c.evidence.length})`}>
             {(m?.addedEvidence?.length ?? 0) > 0 && (
               <div className="mb-3 border border-marigold/40 border-l-[3px] border-l-marigold bg-marigold-soft/50 px-3 py-2 text-xs">
                 <span className="font-semibold text-ink">Evidence added from discovery (appended, never overwritten):</span>
@@ -1170,7 +1176,6 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
                 <li key={e.url} className="border border-line bg-panel px-3 py-2 text-xs transition-colors hover:border-verde/40">
                   <div className="flex items-start justify-between gap-2">
                     <div className="font-medium text-ink">{e.claim}</div>
-                    <ProvenanceTag kind="verified">Sourced</ProvenanceTag>
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2 text-slate-mid">
                     <span className="rounded-[2px] bg-paper px-1 py-0.5 font-mono text-[10px] uppercase">{e.type}</span>
@@ -1184,7 +1189,7 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
             </ul>
           </MemoSection>
 
-          <MemoSection n="06" id={`${c.id}-risks`} title="Risks & open questions" flag={hasOpenQuestions}>
+          <MemoSection n="06" id={`${c.id}-risks`} collapsible title="Risks & open questions" flag={hasOpenQuestions}>
             {duplicates.length > 0 && (
               <div className="mb-3 border border-alerta/40 border-l-[3px] border-l-alerta bg-alerta-soft px-3 py-2.5 text-xs">
                 <span className="font-mono uppercase tracking-wider text-alerta">Possible duplicate — pending review</span>
@@ -1224,7 +1229,7 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
             )}
           </MemoSection>
 
-          <MemoSection n="07" id={`${c.id}-recommendation`} title="Recommendation">
+          <MemoSection n="07" id={`${c.id}-recommendation`} collapsible title="Recommendation">
             <p className="border-l-2 border-marigold pl-4 font-display text-xl italic leading-snug text-ink">{nextStep}</p>
           </MemoSection>
 
@@ -1240,18 +1245,18 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
             belongs with the record rather than in the notes a reviewer
             writes about it.
           */}
-          <MemoSection n="08" id={`${c.id}-traction`} title="Traction review">
+          <MemoSection n="08" id={`${c.id}-traction`} collapsible title="Traction review">
             <PendingEvidencePanel companyId={c.id} />
             <TractionReview companyId={c.id} onSaved={() => void refresh()} />
           </MemoSection>
 
           {/* Internal notes moved into the "Add to HubSpot" popup (HubSpotModal), next to that decision. */}
 
-          <div id={`${c.id}-ai-analysis`} className="scroll-mt-16">
+          <MemoSection id={`${c.id}-ai-analysis`} title="AI analysis" collapsible>
             <AiAnalysis c={c} />
-          </div>
+          </MemoSection>
 
-          <MemoSection n="09" id={`${c.id}-provenance`} title="Review history & sync">
+          <MemoSection n="09" id={`${c.id}-provenance`} collapsible title="Review history & sync">
             <div className="grid gap-x-6 sm:grid-cols-2">
               <FactRow label="Discovered" value={m?.discoveredAt ? `${m.discoveredAt}${m.discoverySource ? ` via ${m.discoverySource}` : ''}` : null} />
               {!m?.discoveredAt && m?.createdAt && <FactRow label="Added" value={m.createdAt.slice(0, 10)} />}

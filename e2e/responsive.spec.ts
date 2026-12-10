@@ -31,7 +31,7 @@ test.describe('Responsive layout', () => {
       await bulkSetStatus(page, 'E2E Health Fixture Co', 'Monitor');
 
       await page.getByText('E2E Health Fixture Co').click();
-      await expect(page.getByText(/VamosVentures Fit Score:/)).toBeVisible();
+      await expect(page.getByText('VamosVentures Fit Score', { exact: true }).first()).toBeVisible();
     });
   }
 });
