@@ -1,3 +1,4 @@
+import { expandCompanyDetail } from './expand-detail';
 import { test, expect, type ConsoleMessage } from '@playwright/test';
 
 /**
@@ -134,6 +135,7 @@ test.describe('Fresh-browser walkthrough', () => {
     await page.goto('/companies');
     await page.waitForLoadState('networkidle');
     await page.getByText('E2E Health Fixture Co').first().click();
+    await expandCompanyDetail(page);
     await expect(page.getByRole('button', { name: 'Copy Claude prompt' })).toBeVisible();
     await expectNoResearchCoverage(page, 'company detail');
   });
@@ -231,6 +233,7 @@ test.describe('Fresh-browser walkthrough', () => {
     await page.goto('/companies');
     await page.waitForLoadState('networkidle');
     await page.getByText('E2E Health Fixture Co').first().click();
+    await expandCompanyDetail(page);
 
     await expect(page.getByTestId('traction-review')).toBeVisible();
     await page.getByTestId('traction-state').selectOption('named-customer');

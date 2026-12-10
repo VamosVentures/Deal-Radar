@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { expandCompanyDetail } from './expand-detail';
 
 /**
  * The deal/lead distinction has to be visible, not merely stored.
@@ -20,6 +21,7 @@ test.describe('Opportunity classification in the UI', () => {
     await expect(page.getByRole('heading', { name: 'All Deals' })).toBeVisible();
     const row = page.locator('table').first().getByRole('row').filter({ hasText: 'E2E Health Fixture Co' }).first();
     await row.getByText('E2E Health Fixture Co').click();
+    await expandCompanyDetail(page);
 
     // Seeded companies have no deal evidence, so they must read as leads —
     // never as deals by omission.
@@ -79,6 +81,7 @@ test.describe('Opportunity classification in the UI', () => {
   test('the company detail view explains why a record is not a live deal', async ({ page }) => {
     await page.goto('/companies');
     await page.getByText('E2E Health Fixture Co').click();
+    await expandCompanyDetail(page);
     await expect(page.getByText('Opportunity status')).toBeVisible();
     // The explainer must state the reason rather than leaving it blank.
     await expect(

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { expandCompanyDetail } from './expand-detail';
 
 /**
  * Founder / sector / stage enrichment and the Stealth Founder Radar,
@@ -25,6 +26,7 @@ const FINTECH = 'E2E FinTech Fixture Co';
 async function openCompany(page: Page, name: string): Promise<void> {
   await page.goto('/companies');
   await page.getByText(name).first().click();
+  await expandCompanyDetail(page);
 }
 
 test.describe('Company detail — enrichment', () => {

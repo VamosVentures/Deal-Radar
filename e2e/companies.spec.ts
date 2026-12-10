@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { E2E_BACKEND_PORT } from './env';
 import { bulkSetStatus } from './bulk-status';
+import { expandCompanyDetail } from './expand-detail';
 
 test.describe('All Deals (companies review queue)', () => {
   test('loads with the seeded companies and no demo/sample data', async ({ page }) => {
@@ -35,6 +36,7 @@ test.describe('All Deals (companies review queue)', () => {
     await expect(table.getByText(/^first review$/i)).toHaveCount(0);
     // The detail is one click away.
     await row.getByText('Scheduling Wizard').click();
+    await expandCompanyDetail(page);
     const detail = row.locator('xpath=following-sibling::tr[1]');
     await expect(detail.getByText(/^company lead$/i).first()).toBeVisible();
   });
@@ -73,6 +75,7 @@ test.describe('All Deals (companies review queue)', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/companies');
     await page.getByText('E2E Health Fixture Co').first().click();
+    await expandCompanyDetail(page);
 
     const copyButton = page.getByRole('button', { name: 'Copy Claude prompt' });
     await expect(copyButton).toBeVisible();
@@ -110,7 +113,7 @@ test.describe('All Deals (companies review queue)', () => {
     // status the queue just applied — the two halves of the workflow
     // that the removed panel used to combine into one screen.
     await page.getByText('E2E Health Fixture Co').click();
-    await expect(page.getByText(/VamosVentures Fit Score:/)).toBeVisible();
+    await expect(page.getByText('VamosVentures Fit Score', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Monitor', { exact: true }).first()).toBeVisible();
   });
 
@@ -153,6 +156,7 @@ test.describe('All Deals (companies review queue)', () => {
     await expect(page.getByText('Possible duplicate').first()).toBeVisible();
 
     await page.getByText('E2E Health Fixture Co').click();
+    await expandCompanyDetail(page);
     await expect(page.getByText('Possible duplicate — pending review')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Not a duplicate' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm duplicate' })).toBeVisible();

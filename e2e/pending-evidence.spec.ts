@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expandCompanyDetail } from './expand-detail';
 
 /**
  * The analyst evidence workflow, in a real browser.
@@ -37,6 +38,7 @@ async function openCompany(page: import('@playwright/test').Page, name: string) 
   expect(company, `seeded company "${name}" not found`).toBeTruthy();
 
   await page.goto(`/companies?c=${company!.id}`);
+  await expandCompanyDetail(page);
   await expect(page.getByTestId('pending-evidence')).toBeVisible({ timeout: 20_000 });
   return company!.id;
 }
