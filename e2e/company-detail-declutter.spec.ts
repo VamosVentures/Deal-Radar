@@ -43,6 +43,19 @@ test.describe('Company detail — decluttered', () => {
     await expect(page.getByRole('button', { name: 'Explain fit' })).toBeVisible();
   });
 
+  // Andrew, 2026-12-09: Company overview names where the company came from.
+  // The seeded fixture came in through the CSV upload with a source URL.
+  test('Company overview shows the Source: spreadsheet, plus the link the sheet gave', async ({ page }) => {
+    await page.goto('/companies');
+    await page.getByText('E2E Health Fixture Co').first().click();
+    const row = page.getByTestId('company-source-row');
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('Spreadsheet');
+    const link = row.getByRole('link');
+    await expect(link).toHaveAttribute('href', 'https://example.com/e2e-health-fixture');
+    await expect(link).toHaveAttribute('target', '_blank');
+  });
+
   test('a link in On this record opens the section it points at', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.goto('/companies');

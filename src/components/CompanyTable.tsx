@@ -11,7 +11,7 @@ import { downloadCsv } from '../lib/csvDownload';
 import { verticalById, VERTICALS } from '../data/taxonomy';
 import { ExceptionBadge, FounderLine, ScoreGauge, type ProvenanceKind } from './ui';
 import { EnrichmentPanel, StageCell, VerticalCell } from './Enrichment';
-import { formatHq, formatSource } from '../lib/companySource';
+import { companySourceView, formatHq, formatSource, type CompanySourceView } from '../lib/companySource';
 import { HubSpotModal } from './HubSpotModal';
 import { OutreachPanel } from './OutreachPanel';
 import { AiAnalysis } from './AiAnalysis';
@@ -784,6 +784,30 @@ function RadarEmptyGlyph() {
 }
 
 /**
+ * Where the company came from (Andrew, 2026-12-09): a link to the YC
+ * profile, article, announcement or filing that surfaced it; for email
+ * and spreadsheet intake, a note saying so (plus the link a sheet gave).
+ */
+function SourceRow({ view }: { view: CompanySourceView }) {
+  const text = view.path === 'Email' ? `Email${view.note ? `, ${view.note}` : ''}`
+    : view.path === 'Spreadsheet' ? `Spreadsheet${view.note ? ` ${view.note}` : ''}`
+    : null;
+  return (
+    <div className="flex items-baseline gap-2 py-1" data-testid="company-source-row">
+      <span className="w-36 shrink-0 font-mono text-[10px] uppercase tracking-wider text-slate-mid">Source</span>
+      <span className="flex min-w-0 flex-wrap items-baseline gap-1.5">
+        {text && <span className="text-ink">{text}</span>}
+        {text && view.link && <span className="text-slate-mid" aria-hidden>·</span>}
+        {view.link && (
+          <a href={view.link.href} target="_blank" rel="noreferrer" className="text-verde underline decoration-dotted">{view.link.label}</a>
+        )}
+        {!text && !view.link && <span className="text-slate-mid" aria-label="Not recorded">—</span>}
+      </span>
+    </div>
+  );
+}
+
+/**
  * One fact row: label and value, or a dash when nothing is recorded.
  * The provenance tags ("user-entered", "extracted public info", "missing")
  * were removed on 2026-12-09 to cut clutter for reviewers (Andrew); the
@@ -1075,6 +1099,7 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
           <MemoSection n="01" id={`${c.id}-overview`} title="Company overview">
             <div className="grid gap-x-6 sm:grid-cols-2">
               {overviewFacts.map((f) => <FactRow key={f.label} label={f.label} value={f.value} href={f.href} />)}
+              <SourceRow view={companySourceView(c.evidence, m)} />
             </div>
           </MemoSection>
 
