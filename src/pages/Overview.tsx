@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { useCompanies } from '../store/companies';
 import { VERTICALS } from '../data/taxonomy';
@@ -8,7 +7,6 @@ import { KpiCard, KpiSection } from '../components/KpiCard';
 import { KpiBreakdownModal } from '../components/KpiBreakdownModal';
 import { Ranking } from '../components/Ranking';
 import { api } from '../lib/api';
-import { DEFAULT_STALE_SETTINGS, type StaleSettings } from '../../shared/integrations';
 import { HOT_THRESHOLD } from '../../shared/scoringThresholds';
 import { CUMULATIVE_PERIODS, type CumulativePeriod, type CumulativePeriodResult, type EntityKpis, type ExecutiveKpis, type VerticalBreakdown } from '../../shared/executiveKpis';
 
@@ -69,11 +67,7 @@ function metricDetail(entity: KpiEntityKind, metric: KpiMetricKind): string {
  * formulas) — plus the fit ranking and sector coverage.
  */
 export function Overview() {
-  const { companies, meta, loaded, loadError } = useCompanies();
-  const [staleSettings, setStaleSettings] = useState<StaleSettings>(DEFAULT_STALE_SETTINGS);
-  useEffect(() => {
-    api.staleSettings.get().then(setStaleSettings).catch(() => setStaleSettings(DEFAULT_STALE_SETTINGS));
-  }, []);
+  const { companies, loaded, loadError } = useCompanies();
 
   const [kpis, setKpis] = useState<ExecutiveKpis | null>(null);
   const [kpisError, setKpisError] = useState<string | null>(null);
@@ -125,14 +119,6 @@ export function Overview() {
     setCumulativeError(null);
   };
 
-  // Staleness here is computed server-side (companyMetaView) using the
-  // administrator-configurable threshold (Settings → Stale-record
-  // settings) — a DIFFERENT, older concept from the fixed-7-day
-  // "Stale Companies" executive KPI card above; both are real and
-  // intentionally independent (see shared/executiveKpis.ts header
-  // comment). This list is kept because, unlike the KPI card, it names
-  // the specific companies for quick navigation.
-  const staleCompanies = companies.filter((c) => meta[c.id]?.stale);
 
   const mix = VERTICALS.map((v) => ({
     name: v.short,
@@ -232,7 +218,6 @@ export function Overview() {
       <PageHeader
         eyebrow="Overview"
         title="Sourcing radar — this week"
-        blurb="Ranked by VamosVentures Fit Score (1.0–10.0). Every rank is auditable: open a company to see the point-by-point breakdown and the evidence behind it."
       />
 
       {loadError && (
@@ -313,24 +298,15 @@ export function Overview() {
         />
       )}
 
-      {staleSettings.showStaleOnOverview && staleCompanies.length > 0 && (
-        <div className="mt-4 border border-alerta/30 border-l-[3px] border-l-alerta bg-panel px-4 py-3 text-xs">
-          <span className="font-mono uppercase tracking-widest text-alerta">
-            Stale companies (admin threshold: {staleSettings.staleAfterDays}+ days){staleCompanies.length > staleSettings.maxStaleOnOverview ? ` (showing ${staleSettings.maxStaleOnOverview} of ${staleCompanies.length})` : ''}
-          </span>
-          <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
-            {staleCompanies.slice(0, staleSettings.maxStaleOnOverview).map((c) => (
-              <li key={c.id}>
-                <Link to={`/companies?c=${c.id}`} className="text-verde underline decoration-dotted">{c.name}</Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="mt-8 grid gap-8 xl:grid-cols-[1fr_320px]">
+      {/* The "Stale companies (admin threshold)" list was removed from the
+          Overview (Andrew, 2026-12-09); stale companies are still flagged
+          and filterable on All Deals. */}
+      <div className="mt-8">
         <Ranking />
+      </div>
 
+      {/* Below the Top 10 lists since 2026-12-09 (was a side column). */}
+      <div className="mt-8">
         <section>
           <h2 className="mb-2 font-mono text-[11px] uppercase tracking-widest text-slate-mid">Coverage by sector</h2>
           <div className="border border-line bg-panel p-3.5">
