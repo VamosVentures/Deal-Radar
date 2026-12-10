@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { companyOrigin, formatHq, formatSource, intakePath } from './companySource';
+import { companyOrigin, companySourceView, formatHq, formatSource, intakePath } from './companySource';
 
 describe('formatHq', () => {
   it('reads "Unknown" when neither city nor state is known', () => {
@@ -73,5 +73,50 @@ describe('formatSource', () => {
   });
   it('reads "Unknown" when nothing is on record', () => {
     expect(formatSource(undefined, undefined)).toBe('Unknown');
+  });
+});
+
+describe('companySourceView', () => {
+  it('links a YC company to its YC profile', () => {
+    const v = companySourceView([{ source: 'Y Combinator public directory', url: 'https://www.ycombinator.com/companies/chromie' }], { discoverySource: 'yc' });
+    expect(v).toEqual({ path: null, note: null, link: { href: 'https://www.ycombinator.com/companies/chromie', label: 'YC profile' } });
+  });
+
+  it('links a funding-news company to the article, named by its site', () => {
+    const v = companySourceView([{ source: 'techcrunch.com (public RSS)', url: 'https://techcrunch.com/2026/06/11/theker-raised' }], { discoverySource: 'funding-news' });
+    expect(v.link).toEqual({ href: 'https://techcrunch.com/2026/06/11/theker-raised', label: 'TechCrunch article' });
+  });
+
+  it('names an investor announcement by the investor', () => {
+    const v = companySourceView([{ source: 'B Capital (official investor announcement)', url: 'https://b.capital/why-we-invested/flourish/' }], { discoverySource: 'investor-news' });
+    expect(v.link?.label).toBe('B Capital announcement');
+  });
+
+  it('labels SEC and GitHub sources', () => {
+    expect(companySourceView([{ source: 'SEC EDGAR (Form D)', url: 'https://www.sec.gov/Archives/x' }], { discoverySource: 'sec' }).link?.label).toBe('SEC Form D filing');
+    expect(companySourceView([{ source: 'GitHub public API', url: 'https://github.com/a/b' }], { discoverySource: 'github' }).link?.label).toBe('GitHub repository');
+  });
+
+  it('uses the first link: the source that found the company, not later research', () => {
+    const v = companySourceView([
+      { source: 'Y Combinator public directory', url: 'https://www.ycombinator.com/companies/x' },
+      { source: 'Company website', url: 'https://x.com' },
+    ], { discoverySource: 'yc' });
+    expect(v.link?.href).toBe('https://www.ycombinator.com/companies/x');
+  });
+
+  it('says an email company came by email, with who forwarded it and when, and no link', () => {
+    const v = companySourceView([{ source: 'Forwarded email', url: 'Andrew Gonzalez; 2026-10-28' }], { intakeSource: 'email-intake' });
+    expect(v).toEqual({ path: 'Email', note: 'forwarded by Andrew Gonzalez on Oct 28, 2026', link: null });
+    expect(companySourceView([{ source: 'Forwarded email', url: 'Forwarded by Tester; 12/09/2026' }], { intakeSource: 'email-intake' }).note)
+      .toBe('forwarded by Tester on 12/09/2026');
+    expect(companySourceView([], { intakeSource: 'email-intake' })).toEqual({ path: 'Email', note: null, link: null });
+  });
+
+  it('says a spreadsheet company came from a spreadsheet, plus the link the sheet gave', () => {
+    const v = companySourceView([{ source: 'Y Combinator public directory', url: 'https://www.ycombinator.com/companies/podium' }], { intakeSource: 'local-csv' });
+    expect(v).toEqual({ path: 'Spreadsheet', note: null, link: { href: 'https://www.ycombinator.com/companies/podium', label: 'YC profile' } });
+    const file = companySourceView([{ source: 'Uploaded file "deals.xlsx"', url: 'Row 4 of "deals.xlsx", uploaded by A on 2026-11-18' }], { intakeSource: 'local-csv' });
+    expect(file).toEqual({ path: 'Spreadsheet', note: '"deals.xlsx"', link: null });
   });
 });
