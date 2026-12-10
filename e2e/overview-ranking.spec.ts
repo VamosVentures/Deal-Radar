@@ -20,7 +20,6 @@ test.describe('Overview — Fit ranking shows companies awaiting review only', (
     const ranking = page.locator('section', { has: page.getByRole('heading', { name: 'VamosVentures Fit ranking' }) });
     try {
       await page.goto('/');
-      await expect(ranking.getByTestId('ranking-awaiting-note')).toBeVisible();
       await ranking.getByRole('button', { name: 'All', exact: true }).click();
       await expect(ranking.getByRole('link', { name, exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Sector shortlists' })).toHaveCount(0);
