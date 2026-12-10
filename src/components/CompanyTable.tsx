@@ -77,9 +77,19 @@ export function CompanyTable({
   showVertical = false,
   initialVerticals,
   initialOpenId,
+  hideFilters = false,
 }: {
   companies: Company[];
   showVertical?: boolean;
+  /**
+   * Vertical pages (Andrew, 2026-12-09): no search, filter or checkbox
+   * controls, just the company count and Export CSV. Every filter keeps
+   * its default, so the list is the vertical's working queue: disqualified
+   * and synced-to-HubSpot companies stay hidden, as on All Deals. The
+   * caller remounts this table when the vertical changes (see Companies),
+   * so a filter set on All Deals can never carry over invisibly.
+   */
+  hideFilters?: boolean;
   /**
    * Canonical vertical ids to preselect. Already normalized by the
    * caller (see verticalsFromParam in src/pages/Companies.tsx) — a raw
@@ -403,213 +413,228 @@ export function CompanyTable({
 
   return (
     <div>
-      <div className="mb-3 border border-line bg-panel p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search company, founder, website, keyword…"
-            className={`${select} w-64`}
-            aria-label="Search companies"
-          />
-          {showVertical && (
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by vertical — select one or more">
-              <button
-                type="button"
-                onClick={() => setVerticals(new Set())}
-                aria-pressed={verticals.size === 0}
-                className={`rounded-[2px] border px-2 py-1.5 text-xs font-semibold transition-colors ${
-                  verticals.size === 0 ? 'border-marigold bg-marigold-soft text-marigold' : 'border-line bg-panel text-slate-mid hover:border-marigold hover:text-marigold'
-                }`}
-              >
-                All verticals
-              </button>
-              {VERTICALS.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => toggleVertical(v.id)}
-                  aria-pressed={verticals.has(v.id)}
-                  className={`rounded-[2px] border px-2 py-1.5 text-xs transition-colors ${
-                    verticals.has(v.id) ? 'border-marigold bg-marigold-soft font-semibold text-marigold' : 'border-line bg-panel text-slate-mid hover:border-marigold hover:text-marigold'
-                  }`}
-                >
-                  {v.name}
-                </button>
-              ))}
-            </div>
-          )}
-          <select className={select} value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Filter by stage">
-            <option value="all">All stages</option>
-            {['Pre-seed', 'Seed', 'Series A', 'Stealth'].map((s) => <option key={s}>{s}</option>)}
-          </select>
-          <select className={select} value={state} onChange={(e) => setState(e.target.value)} aria-label="Filter by state">
-            <option value="all">All states</option>
-            {states.map((s) => <option key={s}>{s}</option>)}
-          </select>
-          <select className={select} value={sortMode} onChange={(e) => setSortMode(e.target.value as SortMode)} aria-label="Sort by">
-            <option value="fit">Sort: VamosVentures Fit Score</option>
-            <option value="evidence-recency">Sort: Evidence recency</option>
-            <option value="discovery-date">Sort: Discovery date</option>
-          </select>
+      {hideFilters ? (
+        <div className="mb-3 flex items-center gap-2" data-testid="vertical-page-bar">
           <span className="ml-auto font-mono text-[11px] tabular-nums text-slate-mid">{rows.length} compan{rows.length === 1 ? 'y' : 'ies'}</span>
           <button
             type="button"
             className={btnGhost}
             disabled={rows.length === 0}
             onClick={exportCsv}
-            title={rows.length === 0
-              ? 'Nothing to export — no companies match the current filters.'
-              : `Download these ${rows.length} row(s) as CSV, exactly as filtered and sorted. Includes the fit score with its completeness and provisional flag, the qualification verdict, any disqualification reason, and the evidence URL.`}
+            title={rows.length === 0 ? 'Nothing to export: no companies in this vertical.' : `Download these ${rows.length} row(s) as CSV.`}
           >
             Export CSV
           </button>
         </div>
-
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-2.5 text-xs text-slate-mid">
-          <label className="flex items-center gap-1.5">
-            <input type="checkbox" checked={possibleDuplicateOnly} onChange={(e) => setPossibleDuplicateOnly(e.target.checked)} />
-            Possible duplicate only
-          </label>
-          <label className="flex items-center gap-1.5" title="Approved and sent to HubSpot — done with the review funnel, hidden by default so it doesn't clutter the working list. Checking this isolates to ONLY synced companies, since one sorted by fit score among everything else would be easy to miss.">
-            <input type="checkbox" checked={syncedOnly} onChange={(e) => setSyncedOnly(e.target.checked)} />
-            Synced to HubSpot only ({syncedCount})
-          </label>
-          {!DEMO_MODE && (
-            <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={missingInfoOnly} onChange={(e) => setMissingInfoOnly(e.target.checked)} />
-              Missing information only
-            </label>
-          )}
-          {!DEMO_MODE && (
-            <label className="flex items-center gap-1.5">
-              Min. evidence confidence
-              <input
-                type="number" min={0} max={100} step={5} className={`${select} w-16`}
-                value={Math.round(minEvidenceConfidence * 100)}
-                onChange={(e) => setMinEvidenceConfidence(Math.max(0, Math.min(100, Number(e.target.value))) / 100)}
-              />%
-            </label>
-          )}
-          <label className="flex items-center gap-1.5">
-            Not reviewed in
+      ) : (
+        <div className="mb-3 border border-line bg-panel p-3">
+          <div className="flex flex-wrap items-center gap-2">
             <input
-              type="number" min={0} className={`${select} w-16`} placeholder="—"
-              value={notReviewedDays}
-              onChange={(e) => setNotReviewedDays(e.target.value === '' ? '' : Number(e.target.value))}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search company, founder, website, keyword…"
+              className={`${select} w-64`}
+              aria-label="Search companies"
             />
-            days
-          </label>
-        </div>
+            {showVertical && (
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by vertical — select one or more">
+                <button
+                  type="button"
+                  onClick={() => setVerticals(new Set())}
+                  aria-pressed={verticals.size === 0}
+                  className={`rounded-[2px] border px-2 py-1.5 text-xs font-semibold transition-colors ${
+                    verticals.size === 0 ? 'border-marigold bg-marigold-soft text-marigold' : 'border-line bg-panel text-slate-mid hover:border-marigold hover:text-marigold'
+                  }`}
+                >
+                  All verticals
+                </button>
+                {VERTICALS.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => toggleVertical(v.id)}
+                    aria-pressed={verticals.has(v.id)}
+                    className={`rounded-[2px] border px-2 py-1.5 text-xs transition-colors ${
+                      verticals.has(v.id) ? 'border-marigold bg-marigold-soft font-semibold text-marigold' : 'border-line bg-panel text-slate-mid hover:border-marigold hover:text-marigold'
+                    }`}
+                  >
+                    {v.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <select className={select} value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Filter by stage">
+              <option value="all">All stages</option>
+              {['Pre-seed', 'Seed', 'Series A', 'Stealth'].map((s) => <option key={s}>{s}</option>)}
+            </select>
+            <select className={select} value={state} onChange={(e) => setState(e.target.value)} aria-label="Filter by state">
+              <option value="all">All states</option>
+              {states.map((s) => <option key={s}>{s}</option>)}
+            </select>
+            <select className={select} value={sortMode} onChange={(e) => setSortMode(e.target.value as SortMode)} aria-label="Sort by">
+              <option value="fit">Sort: VamosVentures Fit Score</option>
+              <option value="evidence-recency">Sort: Evidence recency</option>
+              <option value="discovery-date">Sort: Discovery date</option>
+            </select>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-slate-mid">{rows.length} compan{rows.length === 1 ? 'y' : 'ies'}</span>
+            <button
+              type="button"
+              className={btnGhost}
+              disabled={rows.length === 0}
+              onClick={exportCsv}
+              title={rows.length === 0
+                ? 'Nothing to export — no companies match the current filters.'
+                : `Download these ${rows.length} row(s) as CSV, exactly as filtered and sorted. Includes the fit score with its completeness and provisional flag, the qualification verdict, any disqualification reason, and the evidence URL.`}
+            >
+              Export CSV
+            </button>
+          </div>
 
-        {/* Opportunity-trust filters. Separated from the descriptive
-            filters above because these answer a different question:
-            not "which companies" but "which of these is actually a deal".
-            Hidden in the demo build only — a simpler filter bar for a
-            documentation/team-demo audience; the real analyst tool is
-            unaffected (DEMO_MODE is a build-time constant). */}
-        {!DEMO_MODE && (
-        <div className="mt-2.5 border-t border-line pt-2.5">
-          <div className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-mid">
-            Opportunity &amp; evidence
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-mid">
-            <select className={select} value={oppClass} onChange={(e) => setOppClass(e.target.value as typeof oppClass)}>
-              <option value="all">All classifications</option>
-              {OPPORTUNITY_CLASSES.map((c) => (
-                <option key={c} value={c}>{OPPORTUNITY_CLASS_LABELS[c]}</option>
-              ))}
-            </select>
-            <select className={select} value={primarySource} onChange={(e) => setPrimarySource(e.target.value)}>
-              <option value="all">Any primary source</option>
-              {primarySources.map((sid) => <option key={sid} value={sid}>{sid}</option>)}
-            </select>
-            <select className={select} value={tierFilter} onChange={(e) => setTierFilter(e.target.value as typeof tierFilter)}>
-              <option value="all">Any source tier</option>
-              <option value="1">Tier 1 only</option>
-              <option value="2">Tier 2 only</option>
-              <option value="3">Tier 3 only</option>
-            </select>
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-2.5 text-xs text-slate-mid">
             <label className="flex items-center gap-1.5">
-              Evidence since
-              <input type="date" className={select} value={evidenceSince} onChange={(e) => setEvidenceSince(e.target.value)} />
+              <input type="checkbox" checked={possibleDuplicateOnly} onChange={(e) => setPossibleDuplicateOnly(e.target.checked)} />
+              Possible duplicate only
             </label>
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-mid">
-            <label className="flex items-center gap-1.5" title="Recent financing, fundraising signal, or verified opportunity.">
-              <input type="checkbox" checked={liveOnly} onChange={(e) => { setLiveOnly(e.target.checked); if (e.target.checked) setLeadsOnly(false); }} />
-              Live opportunities only
+            <label className="flex items-center gap-1.5" title="Approved and sent to HubSpot — done with the review funnel, hidden by default so it doesn't clutter the working list. Checking this isolates to ONLY synced companies, since one sorted by fit score among everything else would be easy to miss.">
+              <input type="checkbox" checked={syncedOnly} onChange={(e) => setSyncedOnly(e.target.checked)} />
+              Synced to HubSpot only ({syncedCount})
             </label>
-            <label className="flex items-center gap-1.5" title="Companies that exist but show no current financing or fundraising evidence.">
-              <input type="checkbox" checked={leadsOnly} onChange={(e) => { setLeadsOnly(e.target.checked); if (e.target.checked) setLiveOnly(false); }} />
-              Company leads only
-            </label>
-            <label className="flex items-center gap-1.5" title="An amount actually stated by a tier 1–2 source.">
-              <input type="checkbox" checked={verifiedAmountOnly} onChange={(e) => setVerifiedAmountOnly(e.target.checked)} />
-              Verified amount
-            </label>
-            <label className="flex items-center gap-1.5" title="A round type actually stated by the source.">
-              <input type="checkbox" checked={verifiedRoundOnly} onChange={(e) => setVerifiedRoundOnly(e.target.checked)} />
-              Verified round
-            </label>
-            <label
-              className="flex items-center gap-1.5"
-              title="No independent financing source, or no substantive evidence that the issuer describes an operating business."
-            >
-              <input type="checkbox" checked={missingCorroboration} onChange={(e) => setMissingCorroboration(e.target.checked)} />
-              Missing corroboration
-            </label>
+            {!DEMO_MODE && (
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={missingInfoOnly} onChange={(e) => setMissingInfoOnly(e.target.checked)} />
+                Missing information only
+              </label>
+            )}
+            {!DEMO_MODE && (
+              <label className="flex items-center gap-1.5">
+                Min. evidence confidence
+                <input
+                  type="number" min={0} max={100} step={5} className={`${select} w-16`}
+                  value={Math.round(minEvidenceConfidence * 100)}
+                  onChange={(e) => setMinEvidenceConfidence(Math.max(0, Math.min(100, Number(e.target.value))) / 100)}
+                />%
+              </label>
+            )}
             <label className="flex items-center gap-1.5">
-              <input type="checkbox" checked={humanReviewOnly} onChange={(e) => setHumanReviewOnly(e.target.checked)} />
-              Human review required
-            </label>
-            <label
-              className="flex items-center gap-1.5"
-              title="Hide provisional scores. A score is fully assessed only when thesis fit, stage, traction, founders and geography could ALL be judged, at least 60% of the model was assessable, and the record cites a source. Anything short of that is normalized over less evidence than an assessed score. Missing information no longer excludes a company from High-Fit or ranks it lower."
-            >
-              <input type="checkbox" checked={assessedOnly} onChange={(e) => setAssessedOnly(e.target.checked)} />
-              Fully assessed only (hide provisional)
-            </label>
-            <label
-              className="flex items-center gap-1.5"
-              title="Every provisional record that is in-thesis, active, not a confirmed duplicate, and still missing a critical component. This is the broad work list — Promising is a strict subset of it."
-            >
+              Not reviewed in
               <input
-                type="checkbox"
-                data-testid="needs-diligence-filter"
-                checked={needsDiligenceOnly}
-                onChange={(e) => setNeedsDiligenceOnly(e.target.checked)}
+                type="number" min={0} className={`${select} w-16`} placeholder="—"
+                value={notReviewedDays}
+                onChange={(e) => setNotReviewedDays(e.target.value === '' ? '' : Number(e.target.value))}
               />
-              Needs Diligence
-            </label>
-            <label
-              className="flex items-center gap-1.5"
-              title="Provisional records that still look worth researching: they pass the thesis filter, are active and not confirmed duplicates, show quality-priority signals or already score at or above the Track threshold on what could be judged, and are missing at least one critical component that could change the score. This is a work list — it never changes a score."
-            >
-              <input
-                type="checkbox"
-                data-testid="promising-filter"
-                checked={promisingOnly}
-                onChange={(e) => setPromisingOnly(e.target.checked)}
-              />
-              Promising — Needs Diligence
-            </label>
-            <label className="flex items-center gap-1.5" title="Issuer has an exchange ticker or files periodic reports.">
-              <input type="checkbox" checked={publicWarnOnly} onChange={(e) => setPublicWarnOnly(e.target.checked)} />
-              Public-company warning
-            </label>
-            <label className="flex items-center gap-1.5" title="Fund, SPV, or project vehicle.">
-              <input type="checkbox" checked={fundWarnOnly} onChange={(e) => setFundWarnOnly(e.target.checked)} />
-              Fund/SPV warning
-            </label>
-            <label className="flex items-center gap-1.5" title="Disqualified records are kept for audit and hidden from the queue by default.">
-              <input type="checkbox" checked={includeQuarantined} onChange={(e) => setIncludeQuarantined(e.target.checked)} />
-              Show disqualified ({quarantinedCount})
+              days
             </label>
           </div>
+
+          {/* Opportunity-trust filters. Separated from the descriptive
+              filters above because these answer a different question:
+              not "which companies" but "which of these is actually a deal".
+              Hidden in the demo build only — a simpler filter bar for a
+              documentation/team-demo audience; the real analyst tool is
+              unaffected (DEMO_MODE is a build-time constant). */}
+          {!DEMO_MODE && (
+          <div className="mt-2.5 border-t border-line pt-2.5">
+            <div className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-slate-mid">
+              Opportunity &amp; evidence
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-mid">
+              <select className={select} value={oppClass} onChange={(e) => setOppClass(e.target.value as typeof oppClass)}>
+                <option value="all">All classifications</option>
+                {OPPORTUNITY_CLASSES.map((c) => (
+                  <option key={c} value={c}>{OPPORTUNITY_CLASS_LABELS[c]}</option>
+                ))}
+              </select>
+              <select className={select} value={primarySource} onChange={(e) => setPrimarySource(e.target.value)}>
+                <option value="all">Any primary source</option>
+                {primarySources.map((sid) => <option key={sid} value={sid}>{sid}</option>)}
+              </select>
+              <select className={select} value={tierFilter} onChange={(e) => setTierFilter(e.target.value as typeof tierFilter)}>
+                <option value="all">Any source tier</option>
+                <option value="1">Tier 1 only</option>
+                <option value="2">Tier 2 only</option>
+                <option value="3">Tier 3 only</option>
+              </select>
+              <label className="flex items-center gap-1.5">
+                Evidence since
+                <input type="date" className={select} value={evidenceSince} onChange={(e) => setEvidenceSince(e.target.value)} />
+              </label>
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-mid">
+              <label className="flex items-center gap-1.5" title="Recent financing, fundraising signal, or verified opportunity.">
+                <input type="checkbox" checked={liveOnly} onChange={(e) => { setLiveOnly(e.target.checked); if (e.target.checked) setLeadsOnly(false); }} />
+                Live opportunities only
+              </label>
+              <label className="flex items-center gap-1.5" title="Companies that exist but show no current financing or fundraising evidence.">
+                <input type="checkbox" checked={leadsOnly} onChange={(e) => { setLeadsOnly(e.target.checked); if (e.target.checked) setLiveOnly(false); }} />
+                Company leads only
+              </label>
+              <label className="flex items-center gap-1.5" title="An amount actually stated by a tier 1–2 source.">
+                <input type="checkbox" checked={verifiedAmountOnly} onChange={(e) => setVerifiedAmountOnly(e.target.checked)} />
+                Verified amount
+              </label>
+              <label className="flex items-center gap-1.5" title="A round type actually stated by the source.">
+                <input type="checkbox" checked={verifiedRoundOnly} onChange={(e) => setVerifiedRoundOnly(e.target.checked)} />
+                Verified round
+              </label>
+              <label
+                className="flex items-center gap-1.5"
+                title="No independent financing source, or no substantive evidence that the issuer describes an operating business."
+              >
+                <input type="checkbox" checked={missingCorroboration} onChange={(e) => setMissingCorroboration(e.target.checked)} />
+                Missing corroboration
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={humanReviewOnly} onChange={(e) => setHumanReviewOnly(e.target.checked)} />
+                Human review required
+              </label>
+              <label
+                className="flex items-center gap-1.5"
+                title="Hide provisional scores. A score is fully assessed only when thesis fit, stage, traction, founders and geography could ALL be judged, at least 60% of the model was assessable, and the record cites a source. Anything short of that is normalized over less evidence than an assessed score. Missing information no longer excludes a company from High-Fit or ranks it lower."
+              >
+                <input type="checkbox" checked={assessedOnly} onChange={(e) => setAssessedOnly(e.target.checked)} />
+                Fully assessed only (hide provisional)
+              </label>
+              <label
+                className="flex items-center gap-1.5"
+                title="Every provisional record that is in-thesis, active, not a confirmed duplicate, and still missing a critical component. This is the broad work list — Promising is a strict subset of it."
+              >
+                <input
+                  type="checkbox"
+                  data-testid="needs-diligence-filter"
+                  checked={needsDiligenceOnly}
+                  onChange={(e) => setNeedsDiligenceOnly(e.target.checked)}
+                />
+                Needs Diligence
+              </label>
+              <label
+                className="flex items-center gap-1.5"
+                title="Provisional records that still look worth researching: they pass the thesis filter, are active and not confirmed duplicates, show quality-priority signals or already score at or above the Track threshold on what could be judged, and are missing at least one critical component that could change the score. This is a work list — it never changes a score."
+              >
+                <input
+                  type="checkbox"
+                  data-testid="promising-filter"
+                  checked={promisingOnly}
+                  onChange={(e) => setPromisingOnly(e.target.checked)}
+                />
+                Promising — Needs Diligence
+              </label>
+              <label className="flex items-center gap-1.5" title="Issuer has an exchange ticker or files periodic reports.">
+                <input type="checkbox" checked={publicWarnOnly} onChange={(e) => setPublicWarnOnly(e.target.checked)} />
+                Public-company warning
+              </label>
+              <label className="flex items-center gap-1.5" title="Fund, SPV, or project vehicle.">
+                <input type="checkbox" checked={fundWarnOnly} onChange={(e) => setFundWarnOnly(e.target.checked)} />
+                Fund/SPV warning
+              </label>
+              <label className="flex items-center gap-1.5" title="Disqualified records are kept for audit and hidden from the queue by default.">
+                <input type="checkbox" checked={includeQuarantined} onChange={(e) => setIncludeQuarantined(e.target.checked)} />
+                Show disqualified ({quarantinedCount})
+              </label>
+            </div>
+          </div>
+          )}
         </div>
-        )}
-      </div>
+      )}
 
       {selected.size > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 border border-marigold/40 border-l-[3px] border-l-marigold bg-marigold-soft px-3 py-2.5 text-xs">

@@ -46,7 +46,13 @@ export function Companies() {
         </div>
       )}
 
+      {/* A vertical page shows no filter controls (Andrew, 2026-12-09).
+          Keyed on the vertical so entering or switching a vertical page
+          starts the table fresh: a search or tick box set on All Deals
+          would otherwise stay applied with no control left to clear it. */}
       <CompanyTable
+        key={params.get('vertical') ?? 'all-deals'}
+        hideFilters={params.has('vertical')}
         companies={companies}
         showVertical
         initialVerticals={verticalsFromParam(params.get('vertical'))}
