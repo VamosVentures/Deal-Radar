@@ -93,14 +93,14 @@ test.describe('Five approved verticals — taxonomy end to end', () => {
     for (const path of ['/robotics', '/space-tech']) {
       await page.goto(path);
       await expect(page).toHaveURL(/\/companies\?.*vertical=frontier/);
-      await expect(page.getByRole('heading', { name: 'All Deals' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Frontier', level: 1 })).toBeVisible();
     }
   });
 
   test('legacy AI bookmark redirects to the Future of Work filter, not a retired General AI vertical', async ({ page }) => {
     await page.goto('/ai');
     await expect(page).toHaveURL(/\/companies\?.*vertical=fow/);
-    await expect(page.getByRole('heading', { name: 'All Deals' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Future of Work', level: 1 })).toBeVisible();
   });
 
   test('the legacy areas-of-interest bookmark lands on the unfiltered All Deals view, not a dead filter', async ({ page }) => {

@@ -5,7 +5,7 @@ import { IntegrationsProvider, useIntegrations } from './store/integrations';
 import { CompaniesProvider } from './store/companies';
 import { AppGate } from './components/AppGate';
 import { VerticalDrawer } from './components/VerticalDrawer';
-import { CORE_VERTICAL_IDS, verticalById } from './data/taxonomy';
+import { CORE_VERTICAL_IDS, pageVerticalFromParam, verticalById } from './data/taxonomy';
 
 // Route-level code splitting: each page (and its dependencies, e.g.
 // Overview's Recharts import) becomes its own chunk fetched on
@@ -282,7 +282,9 @@ function StatusDot({ s }: { s: string }) {
 function TopBar() {
   const location = useLocation();
   const { status, backendUp } = useIntegrations();
-  const section = sectionLabelFor(location.pathname);
+  // On a vertical page the last crumb is the vertical's name, not "All Deals".
+  const pageVertical = location.pathname === '/companies' ? pageVerticalFromParam(new URLSearchParams(location.search).get('vertical')) : null;
+  const section = pageVertical?.name ?? sectionLabelFor(location.pathname);
   const live = backendUp !== false && status?.mode === 'live';
   const dotClass = backendUp === false ? 'bg-alerta' : live ? 'bg-verde' : 'bg-marigold';
   return (
@@ -291,7 +293,7 @@ function TopBar() {
       <span className="text-white/20">/</span>
       <span className="text-white/80">Deal Radar</span>
       <span className="text-white/20">/</span>
-      <span className="text-marigold">{section}</span>
+      <span className="text-marigold" data-testid="breadcrumb-section">{section}</span>
       <span className="ml-auto flex items-center gap-1.5 normal-case tracking-normal text-white/50">
         <span className={`inline-block h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden />
         {backendUp === false ? 'API offline' : live ? 'Live sourcing' : 'Local mode'}
