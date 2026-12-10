@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useCompanies } from '../store/companies';
 import { CompanyTable } from '../components/CompanyTable';
 import { PageHeader } from '../components/ui';
-import { verticalsFromParam } from '../data/taxonomy';
+import { pageVerticalFromParam, verticalsFromParam } from '../data/taxonomy';
 
 /**
  * All Deals: the master cross-vertical deal workspace — every retained
@@ -24,14 +24,21 @@ import { verticalsFromParam } from '../data/taxonomy';
 export function Companies() {
   const { companies, loaded, loadError } = useCompanies();
   const [params] = useSearchParams();
+  // A vertical page: titled with the vertical's name, no blurb and no
+  // filter panel (Andrew, 2026-12-09). Anything else is All Deals.
+  const pageVertical = pageVerticalFromParam(params.get('vertical'));
 
   return (
     <div>
-      <PageHeader
-        eyebrow="All Deals"
-        title="All Deals"
-        blurb="Every retained deal across every vertical, ranked by VamosVentures Fit Score. Search and filter across one or more verticals, then expand a row for the point-by-point score breakdown, the evidence behind it, and screening actions."
-      />
+      {pageVertical ? (
+        <PageHeader eyebrow="Verticals" title={pageVertical.name} />
+      ) : (
+        <PageHeader
+          eyebrow="All Deals"
+          title="All Deals"
+          blurb="Every retained deal across every vertical, ranked by VamosVentures Fit Score. Search and filter across one or more verticals, then expand a row for the point-by-point score breakdown, the evidence behind it, and screening actions."
+        />
+      )}
 
       {loadError && (
         <div className="mb-4 rounded-md border border-alerta/40 bg-alerta-soft px-4 py-3 text-sm">
@@ -52,7 +59,7 @@ export function Companies() {
           would otherwise stay applied with no control left to clear it. */}
       <CompanyTable
         key={params.get('vertical') ?? 'all-deals'}
-        hideFilters={params.has('vertical')}
+        hideFilters={pageVertical !== null}
         companies={companies}
         showVertical
         initialVerticals={verticalsFromParam(params.get('vertical'))}

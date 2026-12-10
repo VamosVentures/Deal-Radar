@@ -245,6 +245,17 @@ export function normalizeVerticalId(raw: string | null | undefined): VerticalId 
  * unfiltered All Deals view shows real deals, where an unmatchable filter
  * shows nothing and explains nothing.
  */
+/**
+ * The vertical a `?vertical=` URL is the page FOR: exactly one recognized
+ * vertical, else null (All Deals). One rule for the breadcrumb, the page
+ * heading and whether the filter panel shows (Andrew, 2026-12-09), so the
+ * three can never disagree.
+ */
+export function pageVerticalFromParam(raw: string | null | undefined): Vertical | null {
+  const ids = verticalsFromParam(raw);
+  return ids.length === 1 ? verticalById(ids[0]) : null;
+}
+
 export function verticalsFromParam(raw: string | null | undefined): VerticalId[] {
   if (!raw) return [];
   const seen = new Set<VerticalId>();

@@ -21,6 +21,21 @@ test.describe('Vertical pages — no filters', () => {
     await expect(page.getByText(/Opportunity & evidence/i)).toHaveCount(0);
   });
 
+  test('each vertical page is titled with its vertical, in the heading and the breadcrumb, with no blurb', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const [id, name] of [['health', 'Health & Wellness'], ['fintech', 'FinTech'], ['fow', 'Future of Work'], ['sustainability', 'Sustainability'], ['frontier', 'Frontier']]) {
+      await page.goto(`/companies?vertical=${id}`);
+      await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+      await expect(page.getByTestId('breadcrumb-section')).toHaveText(name);
+      await expect(page.getByRole('heading', { name: 'All Deals', level: 1 })).toHaveCount(0);
+      await expect(page.getByText(/Every retained deal across every vertical/)).toHaveCount(0);
+    }
+    await page.goto('/companies');
+    await expect(page.getByRole('heading', { name: 'All Deals', level: 1 })).toBeVisible();
+    await expect(page.getByTestId('breadcrumb-section')).toHaveText('All Deals');
+    await expect(page.getByText(/Every retained deal across every vertical/)).toBeVisible();
+  });
+
   test('All Deals keeps its filters, and a search there does not follow you into a vertical page', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/companies');

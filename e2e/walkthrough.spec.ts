@@ -193,7 +193,7 @@ test.describe('Fresh-browser walkthrough', () => {
     expect(res?.status(), 'GET /health must serve the app, not the API').toBeLessThan(400);
     await page.waitForURL(/\/companies\?/);
     expect(page.url()).toContain('vertical=health');
-    await expect(page.getByRole('heading', { name: 'All Deals' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Health & Wellness', level: 1 })).toBeVisible();
   });
 
   test('the backend health endpoints still answer', async ({ page }) => {
