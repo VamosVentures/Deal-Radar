@@ -264,3 +264,59 @@ export const SCHEDULING_WIZARD = ycProfileFixture({
     <h3>The Team</h3>
     <p>Our CTO, Abdelrahman Hamimi, built internal automation software at GEICO used internally across multiple departments.</p>`,
 });
+
+/**
+ * A profile in the CURRENT live shape (confirmed 2026-12-11 against
+ * ycombinator.com/companies/podium and /dover): the page is an Inertia
+ * app that embeds the whole company record as HTML-escaped JSON in a
+ * `data-page` attribute, and the founder cards no longer carry the
+ * `text-xl font-bold` name marker the markup reader keys on. Before the
+ * page-data reader, every live profile parsed to ZERO founders.
+ */
+export interface YcPageDataFounder {
+  full_name: string;
+  title: string;
+  founder_bio?: string;
+  linkedin_url?: string | null;
+  is_active?: boolean;
+}
+
+export function ycPageDataFixture(seed: YcFixtureSeed & { pageFounders: YcPageDataFounder[] }): string {
+  const data = {
+    component: 'ycdc_new/pages/Companies/ShowPage',
+    props: {
+      company: {
+        slug: seed.slug, name: seed.name, website: seed.website, batch_name: seed.batch,
+        location: seed.location, team_size: seed.teamSize, year_founded: seed.founded,
+        ycdc_status: seed.status ?? 'Active', long_description: seed.description,
+        founders: seed.pageFounders.map((f) => ({ user_id: 1, is_active: true, founder_bio: '', twitter_url: null, has_email: true, ...f })),
+      },
+    },
+  };
+  const escaped = JSON.stringify(data)
+    .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#039;')
+    .replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Markup reader finds nothing here: founder names are not in
+  // `text-xl font-bold` divs any more.
+  const cards = seed.pageFounders.map((f) => `
+    <div class="flex flex-col gap-2"><div class="text-lg font-semibold">${f.full_name}</div>
+    <div class="text-sm text-[#666]">${f.title}</div></div>`).join('\n');
+  const html = ycProfileFixture({ ...seed, founders: [] })
+    .replace('<body>', `<body><div id="app" data-page="${escaped}">`)
+    .replace('</body>', '</div></body>');
+  return html.replace(
+    '<div class="flex flex-col gap-y-4">',
+    `<div class="flex flex-col gap-y-4">${cards}`,
+  );
+}
+
+export const PODIUM_LIVE_SHAPE = ycPageDataFixture({
+  slug: 'podium', name: 'Podium', website: 'https://podium.com', batch: 'Winter 2016',
+  location: 'Lehi, UT', teamSize: 1000, founded: 2014,
+  description: 'Podium is the all-in-one AI platform for local businesses — messaging, reviews & payments.',
+  founders: [],
+  pageFounders: [
+    { full_name: 'Eric Rea', title: 'Founder/CEO', founder_bio: '', linkedin_url: 'https://www.linkedin.com/in/ericrea' },
+    { full_name: 'Dennis Steele', title: 'Founder', founder_bio: "Co-founder of Podium. O'Brien & Sons <advisor>.", linkedin_url: 'http://www.linkedin.com/in/steeledennis/' },
+  ],
+});

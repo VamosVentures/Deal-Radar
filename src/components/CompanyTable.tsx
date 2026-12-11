@@ -12,6 +12,7 @@ import { verticalById, VERTICALS } from '../data/taxonomy';
 import { ExceptionBadge, FounderLine, ScoreGauge, type ProvenanceKind } from './ui';
 import { EnrichmentPanel, StageCell, VerticalCell } from './Enrichment';
 import { companySourceView, formatHq, formatSource, type CompanySourceView } from '../lib/companySource';
+import { founderLinksView, type FounderLinkView } from '../lib/founderLinks';
 import { HubSpotModal } from './HubSpotModal';
 import { OutreachPanel } from './OutreachPanel';
 import { AiAnalysis } from './AiAnalysis';
@@ -808,6 +809,45 @@ function SourceRow({ view }: { view: CompanySourceView }) {
 }
 
 /**
+ * Founders on record, one line each: name, title · LinkedIn (new tab).
+ * Spans both columns so names and titles never squeeze. A founder with
+ * no profile on record shows no link and nothing in its place
+ * (Andrew, 2026-12-09); no named founders → a dash, like any fact row.
+ */
+function FoundersRow({ founders }: { founders: FounderLinkView[] }) {
+  return (
+    <div className="flex items-baseline gap-2 py-1 sm:col-span-2" data-testid="company-founders-row">
+      <span className="w-36 shrink-0 font-mono text-[10px] uppercase tracking-wider text-slate-mid">Founders</span>
+      {founders.length === 0 ? (
+        <span className="text-slate-mid" aria-label="Not recorded">—</span>
+      ) : (
+        <ul className="min-w-0 space-y-0.5">
+          {founders.map((f) => (
+            <li key={f.name} className="flex flex-wrap items-baseline gap-1.5">
+              <span className="text-ink">{f.name}{f.title ? <span className="text-slate-mid">, {f.title}</span> : null}</span>
+              {f.linkedin && (
+                <>
+                  <span className="text-slate-mid" aria-hidden>·</span>
+                  <a
+                    href={f.linkedin}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-verde underline decoration-dotted"
+                    aria-label={`${f.name} on LinkedIn`}
+                  >
+                    LinkedIn
+                  </a>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
  * One fact row: label and value, or a dash when nothing is recorded.
  * The provenance tags ("user-entered", "extracted public info", "missing")
  * were removed on 2026-12-09 to cut clutter for reviewers (Andrew); the
@@ -1100,6 +1140,7 @@ export function CompanyDetail({ c, duplicates = [], onDuplicatesChange }: {
             <div className="grid gap-x-6 sm:grid-cols-2">
               {overviewFacts.map((f) => <FactRow key={f.label} label={f.label} value={f.value} href={f.href} />)}
               <SourceRow view={companySourceView(c.evidence, m)} />
+              <FoundersRow founders={founderLinksView(c.founders)} />
             </div>
           </MemoSection>
 

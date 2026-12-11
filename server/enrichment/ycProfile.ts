@@ -1,5 +1,6 @@
 import { normalizeDomainKey } from '../sourcing/identity';
 import { isFounderTitle } from './founderExtraction';
+import { normalizeLinkedInUrl } from '../../shared/founderContact';
 
 /**
  * Parser for the PUBLIC Y Combinator company profile page.
@@ -272,6 +273,67 @@ function parseFounders(section: string): YcFounder[] {
 }
 
 /**
+ * Founders from the page's embedded data (`data-page="…"`), deduplicated.
+ *
+ * ─────────────────────────────────────────────────────────────────
+ * WHY THIS EXISTS — YC changed its markup again (found 2026-12-09)
+ * ─────────────────────────────────────────────────────────────────
+ *
+ * The `text-xl font-bold` founder cards that parseFounders reads no
+ * longer exist, so every live profile returned ZERO founders while the
+ * rest of the page (website, batch, location, team size) still parsed.
+ * Production had 0 founder LinkedIn links saved across 244 founders.
+ *
+ * The page is now an Inertia app: the server embeds the whole company
+ * record as HTML-escaped JSON in a `data-page` attribute, and
+ * `props.company.founders[]` carries `full_name`, `title`,
+ * `founder_bio`, `linkedin_url` and `is_active`. That JSON is the data
+ * the page itself is rendered from, so reading it is reading the page —
+ * and it is far less brittle than CSS class names.
+ *
+ * Same rules as the markup reader: only ACTIVE founders (the page's
+ * "Active Founders" section), only founder/officer titles
+ * (`isFounderTitle`), deduplicated on name. LinkedIn URLs are recorded,
+ * never fetched. Returns null when the page carries no such data, so the
+ * caller falls back to the markup reader.
+ */
+function foundersFromPageData(html: string): YcFounder[] | null {
+  const m = html.match(/\bdata-page="([^"]*)"/);
+  if (!m) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(decode(m[1]));
+  } catch {
+    return null;
+  }
+  const founders = (data as { props?: { company?: { founders?: unknown } } })?.props?.company?.founders;
+  if (!Array.isArray(founders)) return null;
+
+  const byName = new Map<string, YcFounder>();
+  for (const raw of founders) {
+    if (!raw || typeof raw !== 'object') continue;
+    const f = raw as Record<string, unknown>;
+    if (f.is_active === false) continue;
+    const fullName = typeof f.full_name === 'string' ? f.full_name.replace(/\s+/g, ' ').trim() : '';
+    if (!fullName || fullName.length > 80) continue;
+    const role = typeof f.title === 'string' ? f.title.replace(/\s+/g, ' ').trim() : '';
+    if (!role || !isFounderTitle(role)) continue;
+    const key = fullName.toLowerCase().replace(/[^\p{L}\s]/gu, '').replace(/\s+/g, ' ').trim();
+    if (!key || byName.has(key)) continue;
+    const bio = typeof f.founder_bio === 'string' ? f.founder_bio.trim() : '';
+    byName.set(key, {
+      fullName,
+      role: role.length <= 80 ? role : null,
+      bio: bio ? bio.slice(0, 1200) : null,
+      // Person profiles only (`/in/…`); a company page or a malformed
+      // value is dropped, the same check every other save path uses.
+      linkedInUrl: normalizeLinkedInUrl(f.linkedin_url),
+    });
+  }
+  return [...byName.values()];
+}
+
+/**
  * Prior-company framing: this sentence is about a company or employer
  * the founders are no longer describing as THIS one.
  *
@@ -416,7 +478,12 @@ export function parseYcProfile(html: string, url: string): YcProfile | null {
   if (!slug) return null;
 
   const section = foundersSection(html);
-  const founders = section ? parseFounders(section) : [];
+  // Embedded page data first (current YC pages); the markup reader is the
+  // fallback for pages without it (older captures, test fixtures).
+  const fromData = foundersFromPageData(html);
+  const founders = fromData && fromData.length > 0
+    ? fromData
+    : (section ? parseFounders(section) : []);
 
   /**
    * The company's own website, taken from the SIDEBAR CARD only.
