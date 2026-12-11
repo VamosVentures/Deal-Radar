@@ -56,6 +56,18 @@ test.describe('Company detail — decluttered', () => {
     await expect(link).toHaveAttribute('target', '_blank');
   });
 
+  // Andrew, 2026-12-09 (to-do #1): founders with a one-click LinkedIn link.
+  test('Company overview lists the founders, with a LinkedIn link that opens in a new tab', async ({ page }) => {
+    await page.goto('/companies');
+    await page.getByText('E2E Health Fixture Co').first().click();
+    const row = page.getByTestId('company-founders-row');
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('E2E Founder One, CEO');
+    const link = row.getByRole('link', { name: 'E2E Founder One on LinkedIn' });
+    await expect(link).toHaveAttribute('href', 'https://www.linkedin.com/in/e2e-founder-one');
+    await expect(link).toHaveAttribute('target', '_blank');
+  });
+
   test('a link in On this record opens the section it points at', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.goto('/companies');

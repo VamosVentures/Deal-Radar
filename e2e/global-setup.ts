@@ -109,6 +109,9 @@ async function seedEnrichment(cookiePair: string): Promise<void> {
     'https://example.com/e2e-health-fixture', 0.8, 'explicit', at, version);
   stage.run(health.id, 'Seed', 'explicit', 0.8, 'https://example.com/e2e-health-fixture', '2026-01-01',
     'Seed stated explicitly by funding press on 2026-01-01.', at, version);
+  // A saved LinkedIn profile, for the Company overview Founders row.
+  db.prepare("UPDATE founders SET linkedin = ? WHERE company_id = ? AND name = 'E2E Founder One'")
+    .run('https://www.linkedin.com/in/e2e-founder-one', health.id);
 
   // ── FinTech fixture: CONFLICTING evidence ───────────────────────
   candidate.run(
