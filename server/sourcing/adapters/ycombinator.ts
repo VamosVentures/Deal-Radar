@@ -66,6 +66,28 @@ function parseBatch(batch: string | null | undefined): { year: number; season: s
   return { year, season };
 }
 
+/**
+ * Firm-wide floor for YC sourcing: alumni from batches before 2023 never
+ * enter the Radar through sourcing, whatever the run's own date window.
+ *
+ * Andrew's decision, 2026-12-14 ("set the cutoff date to 2023"). Until
+ * then the gate below only applied when a run set `dateFrom`, and none of
+ * the five weekly schedules did — which is how Brex-era alumni got in.
+ *
+ * It is a YC-only floor rather than a `dateFrom` on the schedules because
+ * `dateFrom` also sets the SEC Form D search window: a 2023 `dateFrom`
+ * would have widened SEC from its 18-month default to three years of
+ * filings. A run's own `dateFrom`, when later than this, still wins.
+ * Email/spreadsheet intake and the YC directory lookup during research are
+ * deliberate human adds and are not gated by this.
+ */
+export const YC_MIN_BATCH_DATE = '2023-01-01';
+
+/** The cutoff a run's YC gate applies: the later of the floor and the run's own dateFrom. */
+export function ycBatchCutoff(dateFrom: string | null | undefined): string {
+  return dateFrom && dateFrom > YC_MIN_BATCH_DATE ? dateFrom : YC_MIN_BATCH_DATE;
+}
+
 export function batchToApproxDate(batch: string | null | undefined): string | null {
   const parsed = parseBatch(batch);
   if (!parsed) return null;
@@ -176,11 +198,14 @@ export const ycAdapter: SourceAdapter = {
      * connects two things that were never wired together. A company
      * whose batch cannot be parsed is KEPT, because an unreadable batch
      * code is a gap in the listing, not evidence of age.
+     *
+     * Since 2026-12-14 the gate always applies, with YC_MIN_BATCH_DATE
+     * (2023) as its floor — see that constant.
      */
+    const cutoff = ycBatchCutoff(q.dateFrom);
     const withinBatchWindow = active.filter((r) => {
-      if (!q.dateFrom) return true;
       const approx = batchToApproxDate(r.batch);
-      return approx === null || approx >= q.dateFrom;
+      return approx === null || approx >= cutoff;
     });
     const staleBatchDropped = active.length - withinBatchWindow.length;
 
@@ -233,7 +258,7 @@ export const ycAdapter: SourceAdapter = {
       detail: `${valid.length} active public YC directory entr${valid.length === 1 ? 'y' : 'ies'} for "${term}"`
         + ` (${classified} sector-classified from YC's own categories`
         + `${inactiveDropped > 0 ? `; ${inactiveDropped} acquired, inactive or public dropped` : ''}`
-        + `${staleBatchDropped > 0 ? `; ${staleBatchDropped} dropped as alumni from batches earlier than ${q.dateFrom}` : ''}`
+        + `${staleBatchDropped > 0 ? `; ${staleBatchDropped} dropped as alumni from batches earlier than ${cutoff}` : ''}`
         + `${rejected > 0 ? `; ${rejected} invalid rejected` : ''}).`,
     };
   },

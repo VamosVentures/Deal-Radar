@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ycAdapter, batchToApproxDate } from '../sourcing/adapters/ycombinator';
+import { ycAdapter, batchToApproxDate, ycBatchCutoff, YC_MIN_BATCH_DATE } from '../sourcing/adapters/ycombinator';
 import { queryTermsFor, resolveQueryTerm, strategyCoverage } from '../sourcing/verticalQueries';
 import { discoveryQuerySchema, type DiscoveryQuery } from '../../shared/discovery';
 import { CORE_VERTICAL_IDS } from '../../src/data/taxonomy';
@@ -98,13 +98,27 @@ describe('YC adapter batch-recency gate', () => {
     expect(out.leads.map((l) => l.companyName)).not.toContain('Deadco');
   });
 
-  it('applies no batch gate at all when the run sets no dateFrom', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(DIRECTORY)));
+  it('applies the 2023 firm-wide floor even when the run sets no dateFrom (the weekly schedules set none)', async () => {
+    const directory = {
+      companies: [
+        ...DIRECTORY.companies,
+        { name: 'Cutoffco', batch: 'W23', oneLiner: 'First 2023 batch.', slug: 'cutoffco', status: 'Active' },
+        { name: 'Justbefore', batch: 'F22', oneLiner: 'Last 2022 batch.', slug: 'justbefore', status: 'Active' },
+      ],
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(directory)));
     const out = await ycAdapter.run(q(), { maxApiCalls: 5, maxResults: 50 });
     expect(out.ok).toBe(true);
     if (!out.ok) return;
-    // Every active company, unchanged from the previous behaviour.
-    expect(out.leads).toHaveLength(5);
+    expect(YC_MIN_BATCH_DATE).toBe('2023-01-01');
+    expect(out.leads.map((l) => l.companyName).sort()).toEqual(['Cutoffco', 'Freshco', 'Recentco', 'Undated']);
+    expect(out.detail).toMatch(/3 dropped as alumni from batches earlier than 2023-01-01/);
+  });
+
+  it('uses a run dateFrom later than the floor, and never one earlier', () => {
+    expect(ycBatchCutoff(null)).toBe('2023-01-01');
+    expect(ycBatchCutoff('2019-01-01')).toBe('2023-01-01');
+    expect(ycBatchCutoff('2025-01-01')).toBe('2025-01-01');
   });
 
   it('uses the vertical strategy term when the caller supplied none', async () => {
