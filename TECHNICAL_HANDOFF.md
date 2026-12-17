@@ -323,7 +323,7 @@ means for a source, not several UI-level guesses.
 
 ## Scoring methodology — Vamos Fit Score v3.0
 
-Deterministic, 100-point weighted model (`src/lib/scoring.ts`), displayed as
+Deterministic, 95-point weighted model (`src/lib/scoring.ts`), displayed as
 1.0–10.0 with a full point-by-point rationale:
 
 | Component | Points |
@@ -337,7 +337,9 @@ Deterministic, 100-point weighted model (`src/lib/scoring.ts`), displayed as
 | Funding evidence | 5 |
 | Accelerator / institutional validation | 5 |
 | Evidence quality | 5 |
-| Evidence recency | 5 |
+
+Nothing in the score depends on today's date, so it never drops with age alone
+(v4.4, 2026-12-16).
 
 Every score snapshot also records a separate **evidence confidence**
 percentage — how well-sourced the record is, independent of thesis fit — and

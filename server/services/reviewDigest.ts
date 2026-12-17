@@ -185,7 +185,7 @@ function currentSettingsText(): string {
   const stages = Object.entries(STAGE_POINTS).map(([k, v]) => `${k} ${v}`).join(', ');
   return [
     'CURRENT RADAR SETTINGS',
-    '- Fit Score components (points): thesis/vertical fit 20, stage 15, mission alignment 15 (fund policy, verified founder self-identification only), traction 10, founder & team 10, geography 10, funding evidence 5, accelerator/institutional validation 5, evidence quality 5, evidence recency 5. High-Fit = 8.0+.',
+    '- Fit Score components (points): thesis/vertical fit 20, stage 15, mission alignment 15 (fund policy, verified founder self-identification only), traction 10, founder & team 10, geography 10, funding evidence 5, accelerator/institutional validation 5, evidence quality 5. High-Fit = 8.0+.',
     `- Stage points (of 15): ${stages}.`,
     `- Geography (of 10): preferred states ${PREFERRED_STATES.join(', ')} = 10; other US states and LatAm = 4; Delaware-only = 0; non-US outside LatAm = 0 and flagged.`,
     '- Founder & team (of 10): 2–5 founders 4; one founder 1 (0 only when stated solo); prior founding experience 4; relevant background 2.',

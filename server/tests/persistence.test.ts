@@ -277,7 +277,7 @@ describe('conflicting source data and provenance', () => {
     expect(snap!.score).toBeGreaterThanOrEqual(1);
     expect(snap!.score).toBeLessThanOrEqual(10);
     expect(snap!.components.length).toBeGreaterThan(3);
-    expect(snap!.components.reduce((s, c) => s + c.max, 0)).toBe(100); // weights stored
+    expect(snap!.components.reduce((s, c) => s + c.max, 0)).toBe(95); // weights stored
     // Assert a version was stored, matching the model that produced it —
     // not a hardcoded major, which broke on every model revision and told
     // us nothing about whether versioning works.

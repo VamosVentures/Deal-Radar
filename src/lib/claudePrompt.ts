@@ -1,5 +1,6 @@
 import type { Company, FitScore } from '../types';
 import { verticalById } from '../data/taxonomy';
+import { MODEL_POINTS } from './scoring';
 
 /**
  * Build a structured analysis prompt from what is ON RECORD for a
@@ -79,7 +80,7 @@ export function buildClaudePrompt(c: Company, fit: FitScore): string {
 
   const scoreCaveat = fit.provisional
     ? `${fit.score.toFixed(1)}/10 — PROVISIONAL. ${fit.provisionalReason ?? ''}`.trim()
-    : `${fit.score.toFixed(1)}/10 (computed over ${fit.assessablePoints} of 100 assessable points — ${Math.round(fit.completeness * 100)}% of the model)`;
+    : `${fit.score.toFixed(1)}/10 (computed over ${fit.assessablePoints} of ${MODEL_POINTS} assessable points — ${Math.round(fit.completeness * 100)}% of the model)`;
 
   return `You are helping an early-stage venture team (Vamos Ventures) screen a sourced company.
 

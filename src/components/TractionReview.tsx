@@ -6,12 +6,13 @@ import {
   type TractionEvidenceType, type TractionState, type TractionVerification,
 } from '../../shared/traction';
 import { api } from '../lib/api';
+import { MODEL_POINTS } from '../lib/scoring';
 import { btnPrimary } from './Modal';
 
 /**
  * Analyst traction review, inside the existing company-detail panel.
  *
- * Traction is 10 of the model's 100 points and one of the five
+ * Traction is 10 of the model's 95 points and one of the five
  * components the provisional policy requires, and it was unassessable
  * for every company on file because nothing in the product let a person
  * record what they had found. This is that step.
@@ -136,7 +137,7 @@ export function TractionReview({ companyId, onSaved }: { companyId: string; onSa
         </span>
       </div>
       <p className="mb-3 text-[11px] leading-relaxed text-slate-mid">
-        Traction is 10 of the model’s 100 points and one of the five components a score needs to stop
+        Traction is 10 of the model’s {MODEL_POINTS} points and one of the five components a score needs to stop
         being provisional. Record what you found — including finding nothing.
       </p>
 
