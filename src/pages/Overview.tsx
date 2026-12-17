@@ -51,10 +51,10 @@ function metricDetail(entity: KpiEntityKind, metric: KpiMetricKind): string {
     case 'hot':
       return `${entity === 'companies' ? 'Companies scoring' : 'Stealth founders whose associated company scores'} ${HOT_THRESHOLD.toFixed(1)} or higher on the VamosVentures Fit Score, including provisional scores where some information is still missing. Disqualified companies never count${entity === 'founders' ? ', and rejected candidates never count here regardless of their company\'s score' : ''}.`;
     case 'stale':
-      return `${entity === 'companies' ? 'Companies' : 'Stealth founders'} not reviewed by a team member in 7 or more days — a human review action only; automated refreshes/enrichment never count. Includes records that have never been reviewed at all, once they've existed 7+ days.`;
+      return `${entity === 'companies' ? 'Companies in the Awaiting Review queue' : 'Stealth founders'} not reviewed by a team member in 7 or more days — a human review action only; automated refreshes/enrichment never count. Includes records that have never been reviewed at all, once they've existed 7+ days.`;
     case 'awaitingReview':
       return entity === 'companies'
-        ? 'Active, non-quarantined companies whose review status is still New or Awaiting Review — the same review-queue predicate the application has always used.'
+        ? 'Companies in the queue to be moved into HubSpot: not yet in HubSpot, not passed, and not acquired, inactive or disqualified. Stale Companies is the part of this queue nobody has reviewed in 7 or more days.'
         : 'Founder candidates with no confirm/reject decision yet — the same predicate the Stealth Radar review action already uses.';
     case 'cumulative':
       return `Retained ${noun} on record, across every status — including Passed, Monitor, and (for founders) rejected candidates. Excludes confirmed duplicates. Does not include any record that was later permanently deleted. Use the period selector below to filter by effective discovery date.`;

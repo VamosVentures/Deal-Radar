@@ -6,6 +6,7 @@ import {
   buildDemoEnrichment, buildDemoPendingEvidence, buildDemoNotes,
 } from '../demo/fixtures';
 import { scoreCompany } from './scoring';
+import { reviewIsDone } from '../../shared/integrations';
 import type { Company } from '../types';
 import type {
   Api, AuthStatus, FullStatus, StatusMap, ConnectorInfo, RefreshLogEntry, CompanyMeta,
@@ -149,9 +150,9 @@ function breakdown(companies: (Company & { _demo: typeof DEMO_COMPANIES[number][
 function computeKpis(): ExecutiveKpis {
   const all = DEMO_COMPANIES;
   const discoveredThisWeek = all.filter((c) => NOW_MS - (NOW_MS + c._demo.discoveredAtOffsetDays * DAY) <= 7 * DAY);
-  const awaitingReview = all.filter((c) => ['New', 'Awaiting Review'].includes(c._demo.reviewStatus));
-  const stale = all.filter((c) => {
-    if (['Passed', 'Synced to HubSpot'].includes(c._demo.reviewStatus)) return false;
+  // Same rule as the live KPIs: Stale is always a subset of the queue.
+  const awaitingReview = all.filter((c) => !reviewIsDone(c._demo.reviewStatus));
+  const stale = awaitingReview.filter((c) => {
     const lastTouch = c._demo.lastReviewedOffsetDays ?? c._demo.discoveredAtOffsetDays;
     return -lastTouch * DAY > 7 * DAY;
   });

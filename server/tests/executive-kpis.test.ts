@@ -151,6 +151,46 @@ describe('Executive Overview KPIs — Companies', () => {
     expect(computeCompanyKpis(NOW).stale.total).toBe(0);
   });
 
+  it('Awaiting Review: every company not yet in HubSpot, passed, inactive or disqualified', () => {
+    const add = (id: string, reviewStatus?: string) =>
+      saveCompany(fixtureCompany({ id }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc', reviewStatus });
+    const inQueue = ['New', 'Awaiting Review', 'Research Needed', 'Monitor', 'Approved for HubSpot'];
+    inQueue.forEach((s, i) => add(`co-in-${i}`, s));
+    add('co-in-no-status');
+    ['Synced to HubSpot', 'Passed', 'Acquired / Inactive'].forEach((s, i) => add(`co-out-${i}`, s));
+    add('co-disqualified', 'New');
+    getDb().prepare("UPDATE companies SET quarantined = 1 WHERE id = 'co-disqualified'").run();
+    // Already holds a HubSpot record, though its status was never advanced.
+    add('co-linked', 'Approved for HubSpot');
+    getDb().prepare("UPDATE companies SET hubspot_company_id = '123' WHERE id = 'co-linked'").run();
+
+    expect(computeCompanyKpis(NOW).awaitingReview.total).toBe(inQueue.length + 1);
+  });
+
+  it('Stale never exceeds Awaiting Review: with every company old, the two are equal, whatever the statuses', () => {
+    // The production mix on 2026-12-16 that showed 167 stale vs 141 awaiting:
+    // old disqualified and Approved-for-HubSpot companies counted only as stale.
+    const statuses = ['New', 'Awaiting Review', 'Research Needed', 'Monitor', 'Approved for HubSpot', 'Synced to HubSpot', 'Passed', 'Acquired / Inactive'];
+    for (const [i, reviewStatus] of statuses.entries()) {
+      for (const q of [0, 1]) {
+        const id = `co-${i}-${q}`;
+        saveCompany(fixtureCompany({ id }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc', reviewStatus });
+        getDb().prepare('UPDATE companies SET quarantined = ?, discovered_at = NULL, created_at = ? WHERE id = ?')
+          .run(q, new Date(NOW - 30 * DAY).toISOString(), id);
+      }
+    }
+    const allOld = computeCompanyKpis(NOW);
+    expect(allOld.awaitingReview.total).toBe(5);
+    expect(allOld.stale).toEqual(allOld.awaitingReview);
+
+    // A fresh company joins the queue but is not stale.
+    saveCompany(fixtureCompany({ id: 'co-fresh' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    getDb().prepare("UPDATE companies SET discovered_at = NULL, created_at = ? WHERE id = 'co-fresh'").run(new Date(NOW - DAY).toISOString());
+    const withFresh = computeCompanyKpis(NOW);
+    expect(withFresh.awaitingReview.total).toBe(6);
+    expect(withFresh.stale.total).toBe(5);
+  });
+
   it('High-Fit: the current score >= 8.0 counts whether or not it is provisional; below threshold or quarantined does not', () => {
     // Scored live from the record (2026-10-28) — highFitCompany scores 8.3 provisional, fixtureCompany 6.5.
     saveCompany(highFitCompany({ id: 'co-provisional-high' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });

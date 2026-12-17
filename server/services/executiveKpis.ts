@@ -2,7 +2,7 @@ import { getDb } from '../db/client';
 import { listCompanies } from '../db/repos/companies';
 import { scoreCompany } from '../../src/lib/scoring';
 import type { Company } from '../../src/types';
-import { TERMINAL_COMPANY_STATUSES } from '../../shared/integrations';
+import { reviewIsDone } from '../../shared/integrations';
 import { CORE_VERTICAL_IDS } from '../../src/data/taxonomy';
 import { isHighFit } from '../../shared/scoringThresholds';
 import type { VerticalId } from '../../src/types';
@@ -121,6 +121,23 @@ interface CompanyRow {
   last_reviewed_at: string | null;
   created_at: string;
   quarantined: number;
+  hubspot_company_id: string | null;
+}
+
+/**
+ * Whether a company is in the review queue: not yet in HubSpot, passed, or
+ * acquired / inactive, and not disqualified. The one definition behind both
+ * Awaiting Review and Stale, and the same rule the Overview's Fit ranking
+ * uses (reviewIsDone).
+ *
+ * The two cards used to have separate rules. Stale counted disqualified and
+ * Approved-for-HubSpot companies that Awaiting Review did not, so on
+ * 2026-12-16 production showed 167 stale but only 141 awaiting review. Stale
+ * is the part of this queue nobody has touched in 7 days, so it can never be
+ * larger (Andrew, 2026-12-16).
+ */
+function inReviewQueue(c: CompanyRow): boolean {
+  return !c.quarantined && !reviewIsDone(c.review_status ?? undefined, c.hubspot_company_id);
 }
 
 /**
@@ -159,7 +176,7 @@ function companyRunPartialInfo(db: ReturnType<typeof getDb>, runId: string, stat
 
 function companyRows(db: ReturnType<typeof getDb>): CompanyRow[] {
   return db.prepare(`
-    SELECT id, vertical, review_status, discovery_source, discovery_run_id, discovered_at, last_reviewed_at, created_at, quarantined
+    SELECT id, vertical, review_status, discovery_source, discovery_run_id, discovered_at, last_reviewed_at, created_at, quarantined, hubspot_company_id
     FROM companies WHERE status = 'active'
   `).all() as unknown as CompanyRow[];
 }
@@ -233,19 +250,10 @@ export function computeCompanyKpis(now: number = Date.now()): EntityKpis {
   });
   const discoveredThisWeek = { ...buildBreakdown(discoveredThisWeekCompanies.map((c) => c.vertical)), weekStart, weekEnd };
 
-  // Awaiting Review: the SAME predicate the application already used
-  // (formerly Overview.tsx's client-side "awaitingReview" stat, traced
-  // rather than reinvented) — an active, non-quarantined company whose
-  // review_status is still New or Awaiting Review (absent review_status
-  // defaults to 'New', matching companyMetaView's own convention).
-  // Quarantined records (publicly traded, fund/SPV, etc.) are already
-  // DECIDED, not waiting on anyone, so they're excluded here exactly as
-  // the original stat excluded them.
-  const awaitingReviewCompanies = rows.filter((c) => {
-    if (c.quarantined) return false;
-    const status = c.review_status ?? 'New';
-    return status === 'New' || status === 'Awaiting Review';
-  });
+  // Awaiting Review: every company still in the queue to be moved into
+  // HubSpot. Research Needed, Monitor and Approved for HubSpot count —
+  // none of them is in HubSpot yet. See inReviewQueue.
+  const awaitingReviewCompanies = rows.filter(inReviewQueue);
   const awaitingReview = buildBreakdown(awaitingReviewCompanies.map((c) => c.vertical));
 
   // `companies.status` is the RECORD-LIFECYCLE field — its only two
@@ -277,13 +285,12 @@ export function computeCompanyKpis(now: number = Date.now()): EntityKpis {
   // before this reads.
   const cumulative = buildBreakdown(rows.map((c) => c.vertical));
 
-  // Stale: fixed 7-day rule, HUMAN review only (see lastTouchMs).
+  // Stale: the part of the Awaiting Review queue with no human review in
+  // 7+ days (see lastTouchMs). Filtered FROM that list, not from all
+  // rows, so Stale <= Awaiting Review holds by construction.
   // Never-reviewed counts as stale once it has existed 7+ days; a
   // reviewed record is stale once its last human review is 7+ days old.
-  // Terminal statuses (Synced to HubSpot, Passed) are never stale — the
-  // same exclusion companyMetaView already applies elsewhere.
-  const staleCompanies = rows.filter((c) => {
-    if (c.review_status && (TERMINAL_COMPANY_STATUSES as readonly string[]).includes(c.review_status)) return false;
+  const staleCompanies = awaitingReviewCompanies.filter((c) => {
     // Age-only check: a never-reviewed company's lastTouch falls back to
     // discovered_at/created_at, so "never reviewed, 7+ days old" and
     // "reviewed, but not for 7+ days" both fall out of the same age test.

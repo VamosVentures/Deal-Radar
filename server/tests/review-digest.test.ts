@@ -119,6 +119,13 @@ describe('which HubSpot deals count as decisions in the window', () => {
 });
 
 describe('running a digest', () => {
+  // Notes and stage decisions are stamped with the real clock, but these
+  // tests read the window ending at NOW. Without a pinned clock they fail
+  // on any day after NOW — and the Docker build runs the tests, so that
+  // blocks every deploy (found 2026-12-16).
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW.getTime() - 86_400_000 }); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('with nothing to read, records an empty digest and makes no AI call', async () => {
     mapping();
     const d = await runDigest({ trigger: 'manual', actor: 'Andrew', now: NOW });
