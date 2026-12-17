@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evidenceConfidence, NON_PROVISIONAL_POLICY, SCORING_VERSION, scoreCompany } from '../../src/lib/scoring';
+import { evidenceConfidence, MODEL_POINTS, NON_PROVISIONAL_POLICY, SCORING_VERSION, scoreCompany } from '../../src/lib/scoring';
 import { HOT_THRESHOLD } from '../../shared/scoringThresholds';
 import type { Company } from '../../src/types';
 
@@ -56,16 +56,16 @@ describe('VamosVentures Fit scoring invariants', () => {
     }
   });
 
-  it('uses a repeatable weighted framework: weights sum to 100 and every component is explained', () => {
+  it('uses a repeatable weighted framework: weights sum to MODEL_POINTS and every component is explained', () => {
     const fit = scoreCompany(base);
-    expect(fit.components.reduce((s, x) => s + x.max, 0)).toBe(100);
+    expect(fit.components.reduce((s, x) => s + x.max, 0)).toBe(MODEL_POINTS);
     expect(fit.version).toBe(SCORING_VERSION);
     for (const comp of fit.components) {
       expect(comp.rationale.length).toBeGreaterThan(10); // no unexplained numbers
       expect(comp.points).toBeLessThanOrEqual(comp.max);
     }
     const keys = fit.components.map((x) => x.key);
-    for (const k of ['thesis', 'stage', 'mission', 'traction', 'founder', 'geo', 'funding', 'validation', 'evidence', 'recency']) {
+    for (const k of ['thesis', 'stage', 'mission', 'traction', 'founder', 'geo', 'funding', 'validation', 'evidence']) {
       expect(keys).toContain(k);
     }
     expect(fit.explanation).toContain('VamosVentures Fit Score');
@@ -102,18 +102,17 @@ describe('VamosVentures Fit scoring invariants', () => {
     expect(validationOf(accelerated).points).toBeGreaterThan(0);
   });
 
-  it('rewards evidence recency without inventing dates', () => {
-    const fresh = scoreCompany({
-      ...base,
-      evidence: [{ claim: 'Fresh claim', source: 'src', url: 'https://example.com/fresh', date: new Date().toISOString().slice(0, 10), type: 'News' }],
-    });
-    const old = scoreCompany({
-      ...base,
-      evidence: [{ claim: 'Old claim', source: 'src', url: 'https://example.com/old', date: '2020-01-01', type: 'News' }],
-    });
-    const recencyOf = (fit: ReturnType<typeof scoreCompany>) => fit.components.find((x) => x.key === 'recency')!.points;
-    expect(recencyOf(fresh)).toBe(5);
-    expect(recencyOf(old)).toBe(1);
+  it('never drops with age alone: the same record scores the same today and ten years on (Andrew, 2026-12-16)', () => {
+    const c: Company = { ...base, raising: '$3M seed', lastFundingDate: '2026-05-01' };
+    const day0 = scoreCompany(c, new Date('2026-06-15T00:00:00.000Z'));
+    for (const days of [31, 91, 181, 366, 3650]) {
+      const later = scoreCompany(c, new Date(Date.parse('2026-06-15T00:00:00.000Z') + days * 86_400_000));
+      expect(later.score, `${days} days later`).toBe(day0.score);
+      expect(later.components, `${days} days later`).toEqual(day0.components);
+    }
+    // Nor is an old record scored below an otherwise identical new one.
+    const old = scoreCompany({ ...c, lastFundingDate: '2020-01-01', evidence: c.evidence.map((e) => ({ ...e, date: '2020-01-01' })) });
+    expect(old.score).toBe(day0.score);
   });
 
   it('flags policy exceptions without rejecting or zeroing the score', () => {
@@ -164,9 +163,9 @@ describe('normalized scoring (v4)', () => {
     // normalizing must change nothing at all.
     const fit = scoreCompany({ ...base, raising: '$4M seed', lastFundingDate: '2026-06-15' });
     expect(fit.components.every((x) => x.assessable)).toBe(true);
-    expect(fit.assessablePoints).toBe(100);
+    expect(fit.assessablePoints).toBe(MODEL_POINTS);
     expect(fit.completeness).toBe(1);
-    expect(fit.score).toBe(Math.max(1, Math.round(fit.totalPoints) / 10));
+    expect(fit.score).toBe(Math.max(1, Math.round((fit.totalPoints / MODEL_POINTS) * 100) / 10));
     expect(fit.provisional).toBe(false);
   });
 
@@ -177,8 +176,8 @@ describe('normalized scoring (v4)', () => {
     // These are gaps in our data, not findings about the company.
     expect(unassessed).toEqual(expect.arrayContaining(['thesis', 'stage', 'mission', 'traction', 'founder', 'geo', 'funding']));
     // Excluded from the denominator, so completeness reports the truth.
-    expect(fit.assessablePoints).toBeLessThan(100);
-    expect(fit.completeness).toBeCloseTo(fit.assessablePoints / 100, 5);
+    expect(fit.assessablePoints).toBeLessThan(MODEL_POINTS);
+    expect(fit.completeness).toBeCloseTo(fit.assessablePoints / MODEL_POINTS, 2);
     // And from the numerator — the score never counts an unknown as points.
     const earned = fit.components.filter((x) => x.assessable).reduce((s, x) => s + x.points, 0);
     expect(fit.score).toBeCloseTo(Math.max(1, Math.round((earned / fit.assessablePoints) * 100) / 10), 5);
@@ -186,7 +185,7 @@ describe('normalized scoring (v4)', () => {
 
   it('marks a score provisional when nothing about the COMPANY could be judged', () => {
     // The guard against the failure normalizing introduces: accelerator
-    // validation, evidence quality, and evidence recency all measure our
+    // validation and evidence quality both measure our
     // own sourcing and are always assessable, so a bare filing would
     // otherwise produce a confident number containing no statement about
     // the company at all.
@@ -299,11 +298,8 @@ describe('normalized scoring (v4)', () => {
     expect(second.components).toEqual(first.components);
   });
 
-  it('is reproducible across calendar days for evidence-recency and funding-recency components once `today` is pinned', () => {
-    // Before `today` was injectable, fundingEvidence/evidenceRecency read
-    // Date.now() directly, so the same stored record could score
-    // differently depending on which day the test (or a real KPI
-    // computation) happened to run. Pinning `today` closes that gap.
+  it('is reproducible, explanation included, once `today` is pinned', () => {
+    // The explanation quotes evidence confidence, which still reads `today`.
     const today = new Date('2026-06-15T00:00:00.000Z');
     const c = { ...base, lastFundingDate: '2026-05-01', evidence: [...base.evidence, { claim: 'Funded', source: 'Fixture', url: 'https://example.com/f', date: '2026-06-01', type: 'News' as const }] };
     const runs = Array.from({ length: 5 }, () => scoreCompany(c, today));
@@ -312,8 +308,8 @@ describe('normalized scoring (v4)', () => {
   });
 
   describe('Hot threshold boundary (score >= 8.0)', () => {
-    // A fully-assessable fixture (assessablePoints === 100) so a 1-unit
-    // change in analyst traction rating moves the score by exactly 0.1 —
+    // A fully-assessable fixture (assessablePoints === MODEL_POINTS) so a 1-unit
+    // change in analyst traction rating moves the score by about 0.1 —
     // the fine-grained lever used to land precisely either side of 8.0.
     const boundaryBase: Company = {
       ...base,
@@ -331,15 +327,15 @@ describe('normalized scoring (v4)', () => {
     const today = new Date('2026-06-15T00:00:00.000Z');
 
     it('just below the boundary (7.9) is not Hot', () => {
-      const fit = scoreCompany({ ...boundaryBase, traction: { level: 1, note: 'x' } }, today);
-      expect(fit.assessablePoints).toBe(100);
+      const fit = scoreCompany({ ...boundaryBase, traction: { level: 2, note: 'x' } }, today);
+      expect(fit.assessablePoints).toBe(MODEL_POINTS);
       expect(fit.score).toBe(7.9);
       expect(fit.score >= HOT_THRESHOLD).toBe(false);
     });
 
     it('exactly at the boundary (8.0) IS Hot', () => {
-      const fit = scoreCompany({ ...boundaryBase, traction: { level: 2, note: 'x' } }, today);
-      expect(fit.assessablePoints).toBe(100);
+      const fit = scoreCompany({ ...boundaryBase, traction: { level: 3, note: 'x' } }, today);
+      expect(fit.assessablePoints).toBe(MODEL_POINTS);
       expect(fit.score).toBe(8.0);
       expect(fit.score >= HOT_THRESHOLD).toBe(true);
     });

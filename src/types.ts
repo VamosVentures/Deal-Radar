@@ -175,7 +175,7 @@ export interface ScoreComponent {
    * Whether this component describes the COMPANY or describes OUR OWN
    * evidence about it.
    *
-   * Accelerator validation, evidence quality, and evidence recency are all
+   * Accelerator validation and evidence quality are both
    * measured from the evidence set we hold, so they are always assessable
    * — which means a record with nothing else on file still produces a
    * confident-looking number derived entirely from how well WE sourced it.
@@ -191,12 +191,12 @@ export interface FitScore {
    * actually be judged. Read it together with `completeness`.
    */
   score: number;
-  /** Absolute points earned, out of the full 100-point model. */
+  /** Absolute points earned, out of the full model (MODEL_POINTS). */
   totalPoints: number;
   /** Points available from assessable components only. */
   assessablePoints: number;
   /**
-   * 0–1: the share of the 100-point model that could be judged at all.
+   * 0–1: the share of the model's points that could be judged at all.
    * A high score at low completeness is a confident answer about a small
    * amount of evidence, and must always be displayed alongside the score.
    */

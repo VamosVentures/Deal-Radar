@@ -61,7 +61,7 @@ Express backend — owns ALL credentials via .env
 
 ## Vamos Fit Score — v3.0
 
-100-point weighted model in `src/lib/scoring.ts`: thesis/vertical fit 20, stage fit 15, mission alignment 15 (verified identity only), traction signal 10, founder & team evidence 10, geography 10, funding evidence 5, accelerator/institutional validation 5, evidence quality 5, evidence recency 5 — displayed as 1.0–10.0 with a full point-by-point rationale in the UI, plus a separately-tracked **evidence confidence** percentage (how well-sourced the record is, independent of fit) and a versioned snapshot so past scores stay interpretable if the model changes. Invariants are tested in `server/tests/scoring.test.ts`.
+95-point weighted model in `src/lib/scoring.ts`: thesis/vertical fit 20, stage fit 15, mission alignment 15 (verified identity only), traction signal 10, founder & team evidence 10, geography 10, funding evidence 5, accelerator/institutional validation 5, evidence quality 5 (nothing in the score depends on age) — displayed as 1.0–10.0 with a full point-by-point rationale in the UI, plus a separately-tracked **evidence confidence** percentage (how well-sourced the record is, independent of fit) and a versioned snapshot so past scores stay interpretable if the model changes. Invariants are tested in `server/tests/scoring.test.ts`.
 
 ## Going live
 

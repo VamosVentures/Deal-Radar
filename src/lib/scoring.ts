@@ -4,7 +4,7 @@ import { excludedSectorIn } from '../../shared/excludedSectors';
 import { classifyRecordedLocation, describesLatAmFocus, type LocationClassification } from '../../shared/geography';
 
 /**
- * VamosVentures Fit Score — repeatable 100-point weighted model, displayed as
+ * VamosVentures Fit Score — repeatable 95-point weighted model, displayed as
  * 1.0–10.0. Every point is deterministic and explained; there is no
  * unexplained AI-generated number anywhere in the score.
  *
@@ -17,10 +17,12 @@ import { classifyRecordedLocation, describesLatAmFocus, type LocationClassificat
  *   Funding evidence .......................  5
  *   Accelerator / institutional validation .  5
  *   Evidence quality .......................  5
- *   Evidence recency .......................  5
+ *
+ * Nothing in the score depends on today's date: a company's score moves
+ * only when its data or the model changes (see v4.4 below).
  *
  * The score is normalized over the components that could actually be
- * JUDGED, not over all 100 points. Each component reports `assessable`,
+ * JUDGED, not over all 95 points. Each component reports `assessable`,
  * which is false when the underlying data is absent.
  *
  * This exists because the absolute version could not rank anything. Of
@@ -57,7 +59,19 @@ import { classifyRecordedLocation, describesLatAmFocus, type LocationClassificat
  * founder earns nothing, a Delaware-only location earns nothing, LatAm is
  * eligible, other non-US is not, and five sectors are excluded.
  */
-export const SCORING_VERSION = 'v4.3 (2026-12, review digest: Frontier flags)';
+export const SCORING_VERSION = 'v4.4 (2026-12, scores no longer drop with age)';
+
+/**
+ * v4.4 (2026-12-16, Andrew: "I don't want scores to drop due to age
+ * alone"): the 5-point evidence-recency component is gone, and a dated
+ * raise earns the same 2 points however old it is. Both read the clock, so
+ * scores fell while nothing about the company changed — on that day's
+ * production data, High-Fit would have gone from 82 to 18 within a year.
+ * The other weights are unchanged, which leaves a 95-point model.
+ */
+
+/** Total points in the model: the sum of every component's max. */
+export const MODEL_POINTS = 95;
 
 /**
  * v4.3 (2026-12-01, the December review digest; Andrew approved):
@@ -122,15 +136,15 @@ function frontierOutOfScope(c: Company): { area: string; evidence: string } | nu
  *
  * `minCompleteness` is deliberately the WEAKER of the two numeric
  * conditions: satisfying every critical component already implies
- * >= 80% completeness under today's weights (20+15+10+10+10 critical,
- * plus the 15 always-assessable evidence points). It exists as a
+ * ~79% completeness under today's weights (20+15+10+10+10 critical,
+ * plus the 10 always-assessable evidence points). It exists as a
  * backstop so the policy stays sound if component weights ever change,
  * not as the binding constraint today.
  */
 export const NON_PROVISIONAL_POLICY = {
   /** Component keys that must ALL be assessable. */
   requiredComponents: ['thesis', 'stage', 'traction', 'founder', 'geo'] as const,
-  /** Share of the 100-point model that must have been judgeable. */
+  /** Share of the model's points that must have been judgeable. */
   minCompleteness: 0.6,
   /** Distinct cited source URLs the record must carry. */
   minCitedSources: 1,
@@ -470,17 +484,16 @@ function geography(c: Company): ScoreComponent {
   };
 }
 
-/** Funding evidence: a recorded raise/round plus how recent it is. Unknown stays 0 — never guessed. */
-function fundingEvidence(c: Company, today: number): ScoreComponent {
+/** Funding evidence: a recorded raise/round and its date. The date's age never matters (v4.4). Unknown stays 0 — never guessed. */
+function fundingEvidence(c: Company): ScoreComponent {
   const hasAmount = !!c.raising;
   const date = c.lastFundingDate ? new Date(c.lastFundingDate).getTime() : null;
   let points = 0;
   const parts: string[] = [];
   if (hasAmount) { points += 3; parts.push(`recorded raise: ${c.raising}`); }
   if (date && !Number.isNaN(date)) {
-    const age = today - date;
-    if (age <= 365 * DAY) { points += 2; parts.push(`funding dated ${c.lastFundingDate} (within 12 months)`); }
-    else { points += 1; parts.push(`funding dated ${c.lastFundingDate} (older than 12 months)`); }
+    points += 2;
+    parts.push(`funding dated ${c.lastFundingDate}`);
   }
   return {
     key: 'funding', about: 'company',
@@ -528,22 +541,6 @@ function evidenceQuality(c: Company): ScoreComponent {
   };
 }
 
-/** Evidence recency: how fresh the newest sourced item is. */
-function evidenceRecency(c: Company, today: number): ScoreComponent {
-  const newest = c.evidence
-    .map((e) => new Date(e.date).getTime())
-    .filter((t) => !Number.isNaN(t))
-    .sort((a, b) => b - a)[0];
-  let points = 0;
-  let detail = 'No dated evidence on record.';
-  if (newest) {
-    const age = today - newest;
-    points = age <= 30 * DAY ? 5 : age <= 90 * DAY ? 4 : age <= 180 * DAY ? 3 : age <= 365 * DAY ? 2 : 1;
-    detail = `Newest evidence is ${Math.max(0, Math.floor(age / DAY))} day(s) old.`;
-  }
-  return { key: 'recency', about: 'our-evidence', label: 'Evidence recency', points, max: 5, rationale: detail, assessable: !!newest };
-}
-
 /**
  * Evidence confidence (0–1) — how well-sourced the record is. This is
  * NOT the fit score: it answers "how much can we trust what we know",
@@ -566,14 +563,11 @@ export function evidenceConfidence(c: Company, today: Date = new Date()): number
 }
 
 /**
- * `today` is injectable (defaults to the real clock) so the same stored
- * company data is provably reproducible in a test — two components read
- * the wall clock (funding/evidence recency), and without pinning it the
- * score can drift by a point across a bucket boundary (30/90/180/365
- * days) between two runs on different calendar days.
+ * `today` feeds only `evidenceConfidence`, the separate 0–1 measure of how
+ * well-sourced the record is. The score itself never reads the clock, so
+ * the same stored company scores the same on any day.
  */
 export function scoreCompany(c: Company, today: Date = new Date()): FitScore {
-  const todayMs = today.getTime();
   const components = [
     thesisFit(c),
     stageFit(c),
@@ -581,23 +575,22 @@ export function scoreCompany(c: Company, today: Date = new Date()): FitScore {
     tractionSignal(c),
     founderSignal(c),
     geography(c),
-    fundingEvidence(c, todayMs),
+    fundingEvidence(c),
     institutionalValidation(c),
     evidenceQuality(c),
-    evidenceRecency(c, todayMs),
   ];
   const totalPoints = components.reduce((s, x) => s + x.points, 0);
 
   // Normalize over what could actually be judged.
   //
-  // When every component is assessable, assessablePoints is 100 and this
+  // When every component is assessable, assessablePoints is MODEL_POINTS and this
   // is arithmetically identical to the old score — the change is a no-op
   // for a fully-known company and only affects records with genuine gaps.
   const assessed = components.filter((x) => x.assessable);
   const unassessed = components.filter((x) => !x.assessable);
   const assessablePoints = assessed.reduce((s, x) => s + x.max, 0);
   const earned = assessed.reduce((s, x) => s + x.points, 0);
-  const completeness = Math.round((assessablePoints / 100) * 100) / 100;
+  const completeness = Math.round((assessablePoints / MODEL_POINTS) * 100) / 100;
 
   // An unknown stage does NOT cap the score: a company with no known stage
   // can still be High-Fit (Andrew, 2026-12-01, holding the December review
@@ -609,11 +602,11 @@ export function scoreCompany(c: Company, today: Date = new Date()): FitScore {
 
   // ── Provisional gate (NON_PROVISIONAL_POLICY) ─────────────────
   //
-  // Accelerator validation, evidence quality, and evidence recency are
-  // all measured from the evidence set WE hold, so they are assessable
+  // Accelerator validation and evidence quality are
+  // both measured from the evidence set WE hold, so they are assessable
   // for every record. On a bare Form D they are the ONLY assessable
   // components, and normalizing over just those produces numbers like
-  // "7.6/10" out of 15 available points — a confident score containing
+  // "7.6/10" out of 10 available points — a confident score containing
   // no statement about the company at all.
   //
   // v4.0 caught only that extreme case. It let through the much more
@@ -691,7 +684,7 @@ export function scoreCompany(c: Company, today: Date = new Date()): FitScore {
   const weakest = [...ranked].sort((a, b) => a.points / a.max - b.points / b.max)[0];
 
   const gapNote = unassessed.length > 0
-    ? ` Not assessable on ${unassessed.length} component(s) — ${unassessed.map((x) => x.label.toLowerCase()).join(', ')} — so ${assessablePoints} of the model's 100 points could be judged (${Math.round(completeness * 100)}% completeness). These are gaps in what we have recorded, never findings against the company, and they are excluded from the score rather than counted as zero.`
+    ? ` Not assessable on ${unassessed.length} component(s) — ${unassessed.map((x) => x.label.toLowerCase()).join(', ')} — so ${assessablePoints} of the model's ${MODEL_POINTS} points could be judged (${Math.round(completeness * 100)}% completeness). These are gaps in what we have recorded, never findings against the company, and they are excluded from the score rather than counted as zero.`
     : ' Every component was assessable (100% completeness).';
 
   return {

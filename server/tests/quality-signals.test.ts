@@ -224,7 +224,7 @@ describe('the official Vamos rubric is unchanged', () => {
     expect(TRACK_THRESHOLD).toBe(6.5);
   });
 
-  it('keeps the ten components and their exact weights, summing to 100', () => {
+  it('keeps the nine components and their exact weights, summing to 95', () => {
     const company: Company = {
       id: 'w-1', name: 'Weights Co', oneLiner: 'x', vertical: 'health', subcategory: 'Cancer',
       stage: 'Seed', city: 'Austin', state: 'TX', foundedYear: 2025, teamSize: 3,
@@ -237,9 +237,9 @@ describe('the official Vamos rubric is unchanged', () => {
     const weights = Object.fromEntries(scoreCompany(company, NOW).components.map((c) => [c.key, c.max]));
     expect(weights).toEqual({
       thesis: 20, stage: 15, mission: 15, traction: 10, founder: 10,
-      geo: 10, funding: 5, validation: 5, evidence: 5, recency: 5,
+      geo: 10, funding: 5, validation: 5, evidence: 5,
     });
-    expect(Object.values(weights).reduce((s, n) => s + n, 0)).toBe(100);
+    expect(Object.values(weights).reduce((s, n) => s + n, 0)).toBe(95);
   });
 
   it('keeps the scoring model version — a rubric change must be a deliberate version bump', () => {
@@ -255,7 +255,9 @@ describe('the official Vamos rubric is unchanged', () => {
     // Component weights and the 8.0 threshold are unchanged.
     // v4.2 → v4.3 (2026-12-01): Frontier flags (the unknown-stage cap was held),
     // from the December review digest.
-    expect(SCORING_VERSION).toBe('v4.3 (2026-12, review digest: Frontier flags)');
+    // v4.3 → v4.4 (2026-12-16): evidence recency removed and funding age
+    // ignored, so a score never drops with age alone.
+    expect(SCORING_VERSION).toBe('v4.4 (2026-12, scores no longer drop with age)');
   });
 
   it('the provisional gate can only demote, never promote', () => {
@@ -405,7 +407,7 @@ describe('quality priority is recomputed from the latest evidence', () => {
       companyClaimed: [{ text: 'Our customers include Acme Corp.', sourceUrl: 'https://example.com/y' }],
     });
     expect(scoreCompany(company, NOW)).toEqual(before);
-    expect(before.components.map((x) => x.max)).toEqual([20, 15, 15, 10, 10, 10, 5, 5, 5, 5]);
+    expect(before.components.map((x) => x.max)).toEqual([20, 15, 15, 10, 10, 10, 5, 5, 5]);
   });
 });
 

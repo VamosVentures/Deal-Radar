@@ -7,7 +7,7 @@ import { z } from 'zod';
  * WHY THIS EXISTS. Traction was unassessable for 100% of the 209
  * companies on file: every one carried the literal string
  * "Unknown — not yet researched". Traction is worth 10 of the model's
- * 100 points and is one of the five components the v4.1 provisional
+ * 95 points and is one of the five components the v4.1 provisional
  * policy requires, so with nothing recording it, no company could ever
  * be fully assessed — and the pipeline had no way for a human to record
  * what they had found. Discovery can surface a claim; only a person can
