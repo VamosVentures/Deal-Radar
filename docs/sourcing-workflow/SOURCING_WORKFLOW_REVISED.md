@@ -151,10 +151,11 @@ The Overview page shows five statistics, for both Companies and Stealth Founders
 - **High-Fit** — companies (or founders) currently scoring ≥8.0 **and** non-provisional (see
   Step 2 above — this is currently zero for companies in the live database, and the
   screenshot's synthetic High-Fit example is clearly labeled as illustrative)
-- **Stale** — not reviewed in the last **seven days** (a fixed rule for this card,
+- **Stale** — companies in the Awaiting Review queue not reviewed in the last **seven days** (a fixed rule for this card,
   deliberately separate from the longer administrator-configurable staleness setting used
   elsewhere in the app)
-- **Awaiting Review** — active records still in New or Awaiting Review status
+- **Awaiting Review** — companies in the queue to be moved into HubSpot: not yet in HubSpot, not
+  passed, and not acquired, inactive or disqualified (Stale is always part of this count)
 - **Cumulative** — a running total with selectable time filters (all-time, this month, last
   month, this year, last year)
 
