@@ -131,17 +131,17 @@ describe('Executive Overview KPIs — Companies', () => {
     expect(kpis.lastRun.total).toBe(1);
   });
 
-  it('Stale boundary: >=7 days old is stale, <7 days is not, for a never-reviewed record', () => {
+  it('Stale boundary: >=14 days old is stale, <14 days is not, for a never-reviewed record', () => {
     saveCompany(fixtureCompany({ id: 'co-stale' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
     getDb().prepare("UPDATE companies SET discovered_at = NULL, last_refreshed = NULL, created_at = ? WHERE id = 'co-stale'")
-      .run(new Date(NOW - 7 * DAY).toISOString());
+      .run(new Date(NOW - 14 * DAY).toISOString());
     expect(computeCompanyKpis(NOW).stale.total).toBe(1);
 
     saveCompany(fixtureCompany({ id: 'co-fresh' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
     getDb().prepare("UPDATE companies SET discovered_at = NULL, last_refreshed = NULL, created_at = ? WHERE id = 'co-fresh'")
-      .run(new Date(NOW - 7 * DAY + 3600_000).toISOString());
+      .run(new Date(NOW - 14 * DAY + 3600_000).toISOString());
     const kpis = computeCompanyKpis(NOW);
-    expect(kpis.stale.total).toBe(1); // co-stale only; co-fresh is one hour under 7 days
+    expect(kpis.stale.total).toBe(1); // co-stale only; co-fresh is one hour under 14 days
   });
 
   it('Stale: a terminal status (Synced to HubSpot) is never stale regardless of age', () => {
@@ -257,16 +257,16 @@ describe('Executive Overview KPIs — Stealth Founders', () => {
     expect(kpis.lastRun.total).toBe(1);
   });
 
-  it('Stale: 7-day fixed rule uses reviewed_at when present, else first_seen_at', () => {
+  it('Stale: 14-day fixed rule uses reviewed_at when present, else first_seen_at', () => {
     saveCompany(fixtureCompany({ id: 'co-f3' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
-    insertFounder('co-f3', 'person-never-reviewed', undefined, { firstSeenAt: new Date(NOW - 8 * DAY).toISOString() });
+    insertFounder('co-f3', 'person-never-reviewed', undefined, { firstSeenAt: new Date(NOW - 15 * DAY).toISOString() });
     insertFounder('co-f3', 'person-recently-reviewed', undefined, {
       firstSeenAt: new Date(NOW - 30 * DAY).toISOString(),
       reviewedAt: new Date(NOW - 1 * DAY).toISOString(),
     });
 
     const kpis = computeFounderKpis(NOW);
-    expect(kpis.stale.total).toBe(1); // only the never-reviewed, 8-day-old one
+    expect(kpis.stale.total).toBe(1); // only the never-reviewed, 15-day-old one
   });
 
   it('Hot: inherited from the associated company score, not an independent founder score', () => {
