@@ -23,19 +23,19 @@ import type {
  * the underlying company.vertical / founder's company vertical value on
  * each row is untouched, so no historical data is altered or lost.
  *
- * "Stale" uses a FIXED 7-day threshold, deliberately separate from the
+ * "Stale" uses a FIXED 14-day threshold (7 days until Andrew, 2026-12-18), deliberately separate from the
  * admin-configurable staleAfterDays setting used elsewhere in the app
  * (Settings → Stale-record settings, CompanyTable, the existing Overview
  * stale banner) — this is a distinct, executive-facing metric the task
- * specifies as exactly seven days, not a redefinition of the general one.
+ * specifies as a fixed number of days, not a redefinition of the general one.
  *
- * The 7-day comparison is `now - lastTouchMs >= 7 * 86_400_000` — a raw
- * millisecond difference, exactly 168 hours, with no calendar/timezone
+ * The 14-day comparison is `now - lastTouchMs >= 14 * 86_400_000` — a raw
+ * millisecond difference, exactly 336 hours, with no calendar/timezone
  * rounding. Every timestamp involved is UTC: last_reviewed_at/created_at
  * are full ISO datetimes with an explicit 'Z' offset; discovered_at is
  * DATE-ONLY (YYYY-MM-DD, no time-of-day) and JS parses a bare date
  * string as UTC midnight for that date — so a company actually
- * discovered at 23:00 UTC still has its 7-day clock start at 00:00 UTC
+ * discovered at 23:00 UTC still has its 14-day clock start at 00:00 UTC
  * the same day, up to ~23 hours earlier than the true discovery moment.
  * This is an inherent precision limit of discovered_at's schema (date
  * only), not something this KPI logic introduces or can correct.
@@ -47,7 +47,7 @@ import type {
  */
 
 const KNOWN_VERTICAL_IDS: VerticalId[] = [...CORE_VERTICAL_IDS]; // the 5 APPROVED verticals only — see header comment
-const SEVEN_DAYS_MS = 7 * 86_400_000;
+const STALE_AFTER_MS = 14 * 86_400_000; // the Stale KPI threshold: 14 days
 
 function emptyBreakdown(): VerticalBreakdown {
   const byVertical: Record<string, number> = {};
@@ -133,7 +133,7 @@ interface CompanyRow {
  * The two cards used to have separate rules. Stale counted disqualified and
  * Approved-for-HubSpot companies that Awaiting Review did not, so on
  * 2026-12-16 production showed 167 stale but only 141 awaiting review. Stale
- * is the part of this queue nobody has touched in 7 days, so it can never be
+ * is the part of this queue nobody has touched in 14 days, so it can never be
  * larger (Andrew, 2026-12-16).
  */
 function inReviewQueue(c: CompanyRow): boolean {
@@ -286,15 +286,15 @@ export function computeCompanyKpis(now: number = Date.now()): EntityKpis {
   const cumulative = buildBreakdown(rows.map((c) => c.vertical));
 
   // Stale: the part of the Awaiting Review queue with no human review in
-  // 7+ days (see lastTouchMs). Filtered FROM that list, not from all
+  // 14+ days (see lastTouchMs). Filtered FROM that list, not from all
   // rows, so Stale <= Awaiting Review holds by construction.
-  // Never-reviewed counts as stale once it has existed 7+ days; a
-  // reviewed record is stale once its last human review is 7+ days old.
+  // Never-reviewed counts as stale once it has existed 14+ days; a
+  // reviewed record is stale once its last human review is 14+ days old.
   const staleCompanies = awaitingReviewCompanies.filter((c) => {
     // Age-only check: a never-reviewed company's lastTouch falls back to
-    // discovered_at/created_at, so "never reviewed, 7+ days old" and
-    // "reviewed, but not for 7+ days" both fall out of the same age test.
-    return now - lastTouchMs(c) >= SEVEN_DAYS_MS;
+    // discovered_at/created_at, so "never reviewed, 14+ days old" and
+    // "reviewed, but not for 14+ days" both fall out of the same age test.
+    return now - lastTouchMs(c) >= STALE_AFTER_MS;
   });
   const stale = buildBreakdown(staleCompanies.map((c) => c.vertical));
 
@@ -423,7 +423,7 @@ export function computeFounderKpis(now: number = Date.now()): EntityKpis {
   // not an append-only ledger of everything ever sourced.
   const cumulative = buildBreakdown(rows.map((f) => f.vertical));
 
-  // Stale: fixed 7-day rule, human review only. founder_candidates.
+  // Stale: fixed 14-day rule, human review only. founder_candidates.
   // reviewed_at is ALREADY human-only — it is written exclusively by
   // reviewFounderCandidate (server/db/repos/enrichment.ts), called only
   // from the Stealth Radar confirm/reject action
@@ -432,7 +432,7 @@ export function computeFounderKpis(now: number = Date.now()): EntityKpis {
   // was needed here; this was already correct.
   const staleFounders = rows.filter((f) => {
     const lastTouch = new Date(f.reviewed_at ?? f.first_seen_at).getTime();
-    return now - lastTouch >= SEVEN_DAYS_MS;
+    return now - lastTouch >= STALE_AFTER_MS;
   });
   const stale = buildBreakdown(staleFounders.map((f) => f.vertical));
 

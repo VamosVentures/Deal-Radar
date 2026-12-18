@@ -195,7 +195,7 @@ export const DEMO_COMPANIES: (Company & { _demo: DemoCompanyExtra })[] = [
     _demo: { reviewStatus: 'Awaiting Review', discoverySource: 'yc', discoveredAtOffsetDays: -310, lastReviewedOffsetDays: -25 },
   },
 
-  // ── Stale example: last reviewed 9 days ago (> fixed 7-day KPI rule) ─
+  // ── Stale example: last reviewed 16 days ago (> fixed 14-day KPI rule)
   {
     id: 'demo-farmloop',
     name: 'FarmLoop Robotics',
@@ -217,8 +217,8 @@ export const DEMO_COMPANIES: (Company & { _demo: DemoCompanyExtra })[] = [
     flags: [],
     website: 'https://example.com/demo/farmloop',
     dateFirstSurfaced: isoDate(-70),
-    lastRefreshed: isoDate(-9),
-    _demo: { reviewStatus: 'Awaiting Review', discoverySource: 'github', discoveredAtOffsetDays: -70, lastReviewedOffsetDays: -9 },
+    lastRefreshed: isoDate(-16),
+    _demo: { reviewStatus: 'Awaiting Review', discoverySource: 'github', discoveredAtOffsetDays: -70, lastReviewedOffsetDays: -16 },
   },
 
   // ── Newly discovered this week ────────────────────────────────────
