@@ -23,6 +23,8 @@ export function KpiBreakdownModal({
   periodLabel,
   periodSelector,
   partialRunNote,
+  stageBreakdown,
+  moreLink,
   onClose,
 }: {
   title: string;
@@ -37,6 +39,10 @@ export function KpiBreakdownModal({
   periodSelector?: ReactNode;
   /** Shown as a prominent warning banner, never blended into the normal detail text — a partial run must never read as a fully successful one. */
   partialRunNote?: { completedAt: string | null; warningCount: number; affectedSources: string[] } | null;
+  /** HubSpot cards only: companies per HubSpot stage, in pipeline order, shown under the vertical table. */
+  stageBreakdown?: Record<string, number> | null;
+  /** A link to a page with more on this metric (Stale → the weekly stale history). */
+  moreLink?: { to: string; label: string } | null;
   onClose: () => void;
 }) {
   const reconciles = breakdown
@@ -104,11 +110,34 @@ export function KpiBreakdownModal({
               </tr>
             </tfoot>
           </table>
+          {stageBreakdown && (
+            <table className="mt-5 w-full text-sm">
+              <thead>
+                <tr className="border-b border-line text-left font-mono text-[10px] uppercase tracking-widest text-slate-mid">
+                  <th className="pb-1.5 font-semibold">HubSpot stage</th>
+                  <th className="pb-1.5 text-right font-semibold">Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(stageBreakdown).map(([stage, n]) => (
+                  <tr key={stage} className="border-b border-line/60 last:border-b-0">
+                    <td className="py-1.5 text-ink">{stage}</td>
+                    <td className="py-1.5 text-right font-mono tabular-nums text-ink">{n}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
           {!reconciles && (
             <ErrorNote
               message="Breakdown does not reconcile to the headline total."
               hint="This indicates a data integrity issue — please report it rather than trusting either number."
             />
+          )}
+          {moreLink && (
+            <Link to={moreLink.to} onClick={onClose} className="mt-3 inline-block text-xs text-verde underline decoration-dotted">
+              {moreLink.label}
+            </Link>
           )}
           {lastUpdated && (
             <div className="mt-3 border-t border-line pt-2 font-mono text-[10px] uppercase tracking-wider text-slate-mid">

@@ -12,18 +12,26 @@ import { test, expect } from '@playwright/test';
  * "Research Coverage" / "Last Run" cards are really gone.
  */
 
-const COMPANY_METRICS = ['Discovered This Week', 'High-Fit Companies', 'Stale Companies', 'Awaiting Review', 'Cumulative Companies'];
+/** The Overview's card groups (Andrew, 2026-12-18), left to right. */
+const KPI_GROUPS: [string, string[]][] = [
+  ['Weekly KPIs', ['Discovered This Week', 'Stale Companies', 'Awaiting Review']],
+  ['Cumulative KPIs', ['High-Fit Companies', 'Cumulative Companies']],
+  ['HubSpot KPIs', ['Sent to Live Deals', 'Sent to Passed/Revisit']],
+];
 const APPROVED_VERTICALS = ['Health & Wellness', 'FinTech', 'Future of Work', 'Sustainability', 'Frontier'];
 const RETIRED_VERTICAL_LABELS = ['Robotics', 'Space Tech', 'General AI'];
 
 test.describe('Executive Overview — Companies KPI cards', () => {
-  test('shows the Companies section with five cards and the exact specified labels', async ({ page }) => {
+  test('shows the Weekly, Cumulative and HubSpot sections with the exact specified labels, in order', async ({ page }) => {
     await page.goto('/');
-    const companiesSection = page.locator('section', { has: page.getByRole('heading', { name: 'Companies', exact: true }) });
-    await expect(companiesSection).toBeVisible();
-
-    for (const label of COMPANY_METRICS) {
-      await expect(companiesSection.getByRole('button', { name: new RegExp(label) })).toBeVisible();
+    for (const [title, labels] of KPI_GROUPS) {
+      const section = page.locator('section', { has: page.getByRole('heading', { name: title, exact: true }) });
+      await expect(section).toBeVisible();
+      const buttons = section.getByRole('button');
+      await expect(buttons).toHaveCount(labels.length);
+      for (const [i, label] of labels.entries()) {
+        await expect(buttons.nth(i)).toHaveAccessibleName(new RegExp(`^${label.replace('/', '\\/')}:`));
+      }
     }
   });
 
@@ -31,7 +39,7 @@ test.describe('Executive Overview — Companies KPI cards', () => {
   // Overview. The Stealth Radar page itself is untouched.
   test('the Stealth Founders KPI cards are not on the Overview', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Companies', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Weekly KPIs', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Stealth Founders', exact: true })).toHaveCount(0);
     for (const label of ['High-Fit Founders', 'Stale Founders', 'Cumulative Founders']) {
       await expect(page.getByRole('button', { name: new RegExp(label) })).toHaveCount(0);
@@ -44,11 +52,11 @@ test.describe('Executive Overview — Companies KPI cards', () => {
     await expect(page.getByText(/^Last Run$/)).toHaveCount(0);
   });
 
-  test('every Companies card opens the shared breakdown modal, reconciling by vertical', async ({ page }) => {
+  test('every KPI card opens the shared breakdown modal, reconciling by vertical', async ({ page }) => {
     await page.goto('/');
-    const companiesSection = page.locator('section', { has: page.getByRole('heading', { name: 'Companies', exact: true }) });
 
-    for (const [section, metrics] of [[companiesSection, COMPANY_METRICS]] as const) {
+    for (const [title, metrics] of KPI_GROUPS) {
+      const section = page.locator('section', { has: page.getByRole('heading', { name: title, exact: true }) });
       for (const label of metrics) {
         await section.getByRole('button', { name: new RegExp(label) }).first().click();
         const dialog = page.getByRole('dialog');
@@ -65,8 +73,8 @@ test.describe('Executive Overview — Companies KPI cards', () => {
 
   test('the Cumulative modal offers all five time filters and updates on selection', async ({ page }) => {
     await page.goto('/');
-    const companiesSection = page.locator('section', { has: page.getByRole('heading', { name: 'Companies', exact: true }) });
-    await companiesSection.getByRole('button', { name: /Cumulative Companies/ }).click();
+    const cumulativeSection = page.locator('section', { has: page.getByRole('heading', { name: 'Cumulative KPIs', exact: true }) });
+    await cumulativeSection.getByRole('button', { name: /Cumulative Companies/ }).click();
     const group = page.getByRole('group', { name: 'Time period' });
     await expect(group).toBeVisible();
     for (const period of ['All Time', 'This Month', 'Last Month', 'This Year', 'Last Year']) {

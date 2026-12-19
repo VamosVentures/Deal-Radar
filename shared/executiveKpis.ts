@@ -58,10 +58,36 @@ export interface EntityKpis {
   cumulative: VerticalBreakdown;
 }
 
+/** Companies the Radar sent to one HubSpot pipeline, by vertical and by the stage chosen. */
+export interface HubSpotPipelineBreakdown extends VerticalBreakdown {
+  /** Stage name (RADAR_HUBSPOT_STAGES) → companies sent to it. Every stage in the pipeline is present, zero or not. */
+  byStage: Record<string, number>;
+}
+
+/**
+ * The HubSpot row on the Overview (Andrew, 2026-12-18). Counts every
+ * company Deal Radar successfully added to HubSpot, all time, split by
+ * which pipeline its deal went into. A company counts once, under the
+ * stage of its most recent successful sync.
+ */
+export interface HubSpotKpis {
+  livePipeline: HubSpotPipelineBreakdown;
+  passedPipeline: HubSpotPipelineBreakdown;
+}
+
 export interface ExecutiveKpis {
   companies: EntityKpis | null;
   founders: EntityKpis | null;
+  hubspot: HubSpotKpis | null;
+  /**
+   * When a number on the Overview last CHANGED — not when it was last
+   * computed. Every request recomputes the KPIs live, so stamping the
+   * request time (as this did until 2026-12-18) always read "just now".
+   * See trackKpiChange in server/services/executiveKpis.ts.
+   */
   lastUpdated: string;
+  /** When these numbers were computed (the request time). */
+  checkedAt: string;
   partial: boolean;
   errors: string[];
 }

@@ -1,13 +1,15 @@
+import { z } from 'zod';
 import { getDb } from '../db/client';
 import { listCompanies } from '../db/repos/companies';
+import { getConfig, setConfig } from '../db/repos/operations';
 import { scoreCompany } from '../../src/lib/scoring';
 import type { Company } from '../../src/types';
-import { reviewIsDone } from '../../shared/integrations';
-import { CORE_VERTICAL_IDS } from '../../src/data/taxonomy';
+import { RADAR_HUBSPOT_STAGE_GROUPS, reviewIsDone } from '../../shared/integrations';
+import { CORE_VERTICAL_IDS, VERTICALS } from '../../src/data/taxonomy';
 import { isHighFit } from '../../shared/scoringThresholds';
 import type { VerticalId } from '../../src/types';
 import type {
-  CumulativePeriod, CumulativePeriodResult, EntityKpis, ExecutiveKpis, VerticalBreakdown,
+  CumulativePeriod, CumulativePeriodResult, EntityKpis, ExecutiveKpis, HubSpotKpis, HubSpotPipelineBreakdown, VerticalBreakdown,
 } from '../../shared/executiveKpis';
 
 /**
@@ -153,6 +155,36 @@ function lastTouchMs(c: CompanyRow): number {
   return new Date(c.last_reviewed_at ?? c.discovered_at ?? c.created_at).getTime();
 }
 
+/**
+ * The Stale Companies rule for one company already in the review queue.
+ * Age-only: a never-reviewed company's lastTouch falls back to
+ * discovered_at/created_at, so "never reviewed, 14+ days old" and
+ * "reviewed, but not for 14+ days" both fall out of the same age test.
+ */
+function isStaleCompany(c: CompanyRow, now: number): boolean {
+  return now - lastTouchMs(c) >= STALE_AFTER_MS;
+}
+
+/**
+ * The review queue right now, and the stale part of it, as rows — the
+ * exact sets behind the Awaiting Review and Stale Companies cards. Used
+ * by the weekly stale snapshot (server/services/staleSnapshots.ts) so
+ * the record and the card can never disagree.
+ */
+export function staleCompaniesNow(now: number = Date.now()): {
+  awaitingReviewTotal: number;
+  stale: { id: string; vertical: string; lastTouchAt: string }[];
+  breakdown: VerticalBreakdown;
+} {
+  const queue = companyRows(getDb()).filter(inReviewQueue);
+  const stale = queue.filter((c) => isStaleCompany(c, now));
+  return {
+    awaitingReviewTotal: queue.length,
+    stale: stale.map((c) => ({ id: c.id, vertical: c.vertical, lastTouchAt: new Date(lastTouchMs(c)).toISOString() })),
+    breakdown: buildBreakdown(stale.map((c) => c.vertical)),
+  };
+}
+
 /** A company's EFFECTIVE discovery/sourcing date, for "Discovered This Week" and Cumulative's time filters — never review/refresh/enrichment/scoring dates. */
 function companyDiscoveryMs(c: Pick<CompanyRow, 'discovered_at' | 'created_at'>): number {
   return new Date(c.discovered_at ?? c.created_at).getTime();
@@ -290,12 +322,7 @@ export function computeCompanyKpis(now: number = Date.now()): EntityKpis {
   // rows, so Stale <= Awaiting Review holds by construction.
   // Never-reviewed counts as stale once it has existed 14+ days; a
   // reviewed record is stale once its last human review is 14+ days old.
-  const staleCompanies = awaitingReviewCompanies.filter((c) => {
-    // Age-only check: a never-reviewed company's lastTouch falls back to
-    // discovered_at/created_at, so "never reviewed, 14+ days old" and
-    // "reviewed, but not for 14+ days" both fall out of the same age test.
-    return now - lastTouchMs(c) >= STALE_AFTER_MS;
-  });
+  const staleCompanies = awaitingReviewCompanies.filter((c) => isStaleCompany(c, now));
   const stale = buildBreakdown(staleCompanies.map((c) => c.vertical));
 
   // High-Fit (`hot`): the company's current Fit Score (currentScores) is
@@ -457,10 +484,82 @@ export function computeFounderKpis(now: number = Date.now()): EntityKpis {
   return { lastRun, discoveredThisWeek, awaitingReview, stale, hot, cumulative };
 }
 
+// ── HubSpot pipeline KPIs ──────────────────────────────────────
+
+function emptyPipelineBreakdown(stages: readonly string[]): HubSpotPipelineBreakdown {
+  const byStage: Record<string, number> = {};
+  for (const s of stages) byStage[s] = 0;
+  return { ...emptyBreakdown(), byStage };
+}
+
+/** A sync payload's vertical (id or display name) as a core vertical id, for a company no longer on record. */
+function verticalFromPayload(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const key = v.trim().toLowerCase();
+  const match = VERTICALS.find((x) => x.id === key || x.name.toLowerCase() === key);
+  return match ? match.id : null;
+}
+
+/**
+ * Companies Deal Radar added to HubSpot, split by the pipeline their deal
+ * went into: Live Deals or Passed/Revisit (RADAR_HUBSPOT_STAGE_GROUPS).
+ *
+ * Read from hubspot_sync_history, the record of every successful sync: it
+ * has no foreign key to companies, so a company removed from the Radar
+ * after it was sent still counts — it was still sent. The stage is the
+ * `radarStage` of the company's most recent successful sync (stored with
+ * every sync's payload), falling back to the latest recorded stage
+ * decision. The vertical is the company's current one, or the one in the
+ * sync payload when the company is no longer on record.
+ */
+export function computeHubspotKpis(): HubSpotKpis {
+  const db = getDb();
+  const liveStages = RADAR_HUBSPOT_STAGE_GROUPS[0].stages;
+  const passedStages = RADAR_HUBSPOT_STAGE_GROUPS[1].stages;
+  const rows = db.prepare(`
+    SELECT h.company_id, h.payload, c.vertical,
+      (SELECT d.hubspot_stage FROM company_stage_decisions d WHERE d.company_id = h.company_id
+        ORDER BY d.decided_at DESC, d.id DESC LIMIT 1) AS decided_stage
+    FROM hubspot_sync_history h
+    JOIN (SELECT company_id, MAX(id) AS max_id FROM hubspot_sync_history WHERE outcome = 'ok' GROUP BY company_id) latest
+      ON latest.max_id = h.id
+    LEFT JOIN companies c ON c.id = h.company_id
+  `).all() as { company_id: string; payload: string | null; vertical: string | null; decided_stage: string | null }[];
+
+  const live: (string | null)[] = [];
+  const passed: (string | null)[] = [];
+  const liveByStage = emptyPipelineBreakdown(liveStages).byStage;
+  const passedByStage = emptyPipelineBreakdown(passedStages).byStage;
+  for (const r of rows) {
+    let payload: { radarStage?: unknown; deal?: { vertical?: unknown } } | null = null;
+    try { payload = r.payload ? JSON.parse(r.payload) : null; } catch { payload = null; }
+    const stage = typeof payload?.radarStage === 'string' ? payload.radarStage : r.decided_stage;
+    const vertical = r.vertical ?? verticalFromPayload(payload?.deal?.vertical);
+    if (stage && (liveStages as readonly string[]).includes(stage)) {
+      live.push(vertical);
+      liveByStage[stage] += 1;
+    } else if (stage && (passedStages as readonly string[]).includes(stage)) {
+      passed.push(vertical);
+      passedByStage[stage] += 1;
+    }
+    // A sync with no known stage (none recorded anywhere) is in neither pipeline's count.
+  }
+  return {
+    livePipeline: { ...buildBreakdown(live), byStage: liveByStage },
+    passedPipeline: { ...buildBreakdown(passed), byStage: passedByStage },
+  };
+}
+
 export function computeExecutiveKpis(now: number = Date.now()): ExecutiveKpis {
   const errors: string[] = [];
   let companies: EntityKpis | null = null;
   let founders: EntityKpis | null = null;
+  let hubspot: HubSpotKpis | null = null;
+  try {
+    hubspot = computeHubspotKpis();
+  } catch (e) {
+    errors.push(`hubspot: ${(e as Error).message}`);
+  }
 
   try {
     companies = computeCompanyKpis(now);
@@ -473,13 +572,92 @@ export function computeExecutiveKpis(now: number = Date.now()): ExecutiveKpis {
     errors.push(`founders: ${(e as Error).message}`);
   }
 
-  return {
+  const result: ExecutiveKpis = {
     companies,
     founders,
+    hubspot,
     lastUpdated: new Date(now).toISOString(),
+    checkedAt: new Date(now).toISOString(),
     partial: errors.length > 0,
     errors,
   };
+  try {
+    result.lastUpdated = trackKpiChange(result, now);
+  } catch (e) {
+    // The timestamp is a label; failing to track it must not hide the numbers.
+    errors.push(`last-updated: ${(e as Error).message}`);
+    result.partial = true;
+  }
+  return result;
+}
+
+// ── "KPIs last updated" ─────────────────────────────────────────
+
+/**
+ * Where the Overview's last-changed time is kept: the numbers it was
+ * computed from (as a fingerprint) and when they last differed.
+ */
+export const KPI_CHANGE_KEY = 'overviewKpiLastChange';
+const kpiChangeSchema = z.object({ fingerprint: z.string(), changedAt: z.string() });
+
+/** The numbers the Overview shows, as one comparable string. Null when the companies half failed — nothing to compare. */
+function kpiFingerprint(k: ExecutiveKpis): string | null {
+  if (!k.companies) return null;
+  const nums = (b: VerticalBreakdown) => [b.total, b.unassigned, ...Object.keys(b.byVertical).sort().map((v) => `${v}=${b.byVertical[v]}`)];
+  const c = k.companies;
+  return JSON.stringify({
+    discoveredThisWeek: nums(c.discoveredThisWeek),
+    awaitingReview: nums(c.awaitingReview),
+    stale: nums(c.stale),
+    hot: nums(c.hot),
+    cumulative: nums(c.cumulative),
+    hubspotLive: k.hubspot ? [nums(k.hubspot.livePipeline), k.hubspot.livePipeline.byStage] : null,
+    hubspotPassed: k.hubspot ? [nums(k.hubspot.passedPipeline), k.hubspot.passedPipeline.byStage] : null,
+  });
+}
+
+/**
+ * The most recent thing a person or a run did that can move a KPI — used
+ * only the first time, when there is no stored fingerprint yet (right
+ * after this ships), so the label does not claim "updated at deploy time".
+ */
+function latestActivityAt(db: ReturnType<typeof getDb>): string | null {
+  const row = db.prepare(`
+    SELECT MAX(t) AS t FROM (
+      SELECT MAX(at) AS t FROM review_decisions
+      UNION ALL SELECT MAX(at) FROM hubspot_sync_history WHERE outcome = 'ok'
+      UNION ALL SELECT MAX(removed_at) FROM removed_companies
+      UNION ALL SELECT MAX(created_at) FROM companies
+      UNION ALL SELECT MAX(completed_at) FROM source_runs
+    )
+  `).get() as { t: string | null } | undefined;
+  return row?.t ?? null;
+}
+
+/**
+ * Returns when the Overview's numbers last changed, recording a change
+ * when they differ from the last stored set.
+ *
+ * The KPIs are computed fresh on every request, so there is no stored
+ * "updated" moment to read — this keeps one. A change is noticed the next
+ * time the numbers are computed: on a page load, or at the scheduler's
+ * 15-minute check in production, which also catches the changes that
+ * happen with time alone (a company turning 14 days stale, the week
+ * rolling over) within 15 minutes.
+ */
+export function trackKpiChange(k: ExecutiveKpis, now: number = Date.now()): string {
+  const nowIso = new Date(now).toISOString();
+  const fingerprint = kpiFingerprint(k);
+  const stored = getConfig(KPI_CHANGE_KEY, kpiChangeSchema.nullable(), null);
+  if (!fingerprint) return stored?.changedAt ?? nowIso;
+  if (stored && stored.fingerprint === fingerprint) return stored.changedAt;
+  let changedAt = nowIso;
+  if (!stored) {
+    const seed = latestActivityAt(getDb());
+    if (seed && seed < nowIso) changedAt = seed;
+  }
+  setConfig(KPI_CHANGE_KEY, { fingerprint, changedAt });
+  return changedAt;
 }
 
 /**
