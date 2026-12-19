@@ -15,6 +15,7 @@ const Companies = lazy(() => import('./pages/Companies').then((m) => ({ default:
 const StealthRadar = lazy(() => import('./pages/StealthRadar').then((m) => ({ default: m.StealthRadar })));
 const Discovery = lazy(() => import('./pages/Discovery').then((m) => ({ default: m.Discovery })));
 const DataSources = lazy(() => import('./pages/DataSources').then((m) => ({ default: m.DataSources })));
+const StaleDeals = lazy(() => import('./pages/StaleDeals').then((m) => ({ default: m.StaleDeals })));
 
 type NavItem = { to: string; label: string; hint?: string; icon: (cls: string) => ReactNode };
 
@@ -49,6 +50,12 @@ const ICON = {
     <svg className={cls} viewBox="0 0 20 20" fill="none" aria-hidden>
       <circle cx="10" cy="10" r="2.5" stroke="currentColor" strokeWidth="1.4" />
       <path d="M10 2.3v2.3M10 15.4v2.3M17.7 10h-2.3M4.6 10H2.3M15.4 4.6l-1.6 1.6M6.2 13.8l-1.6 1.6M15.4 15.4l-1.6-1.6M6.2 6.2 4.6 4.6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  ),
+  stale: (cls: string) => (
+    <svg className={cls} viewBox="0 0 20 20" fill="none" aria-hidden>
+      <circle cx="10" cy="10" r="7.3" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M10 5.6V10l2.9 1.9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
   vertical: (cls: string) => (
@@ -102,7 +109,17 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
  * this into a single "Verticals" tab that opens VerticalDrawer instead.
  */
 const VERTICAL_NAV_ITEMS = CORE_VERTICAL_IDS.map((id) => verticalById(id));
-const NAV_FLAT = NAV_GROUPS.flatMap((g) => g.items);
+
+/**
+ * Weekly stale-deal history (Andrew, 2026-12-18), listed under the
+ * verticals on the desktop sidebar. Not in the mobile bottom bar, which
+ * is already full; there it is reached from the Stale Companies KPI.
+ */
+const TRACKING_GROUP: { label: string; items: NavItem[] } = {
+  label: 'Tracking',
+  items: [{ to: '/stale', label: 'Stale Deals', icon: ICON.stale }],
+};
+const NAV_FLAT = [...NAV_GROUPS, TRACKING_GROUP].flatMap((g) => g.items);
 
 function sectionLabelFor(pathname: string): string {
   if (pathname === '/') return 'Overview';
@@ -243,6 +260,9 @@ function Sidebar() {
         </button>
         {/* Desktop: the full 7-item group, in its own labelled section. */}
         <VerticalsNavGroup />
+        <div className="hidden lg:block">
+          <NavGroupBlock group={TRACKING_GROUP} />
+        </div>
 
         {restGroups.map((group) => <NavGroupBlock key={group.label} group={group} />)}
       </nav>
@@ -364,6 +384,7 @@ export default function App() {
                   <Route path="/discovery" element={<Discovery />} />
                   <Route path="/pipeline" element={<Navigate to="/companies" replace />} />
                   <Route path="/sources" element={<DataSources />} />
+                  <Route path="/stale" element={<StaleDeals />} />
                   <Route path="*" element={<Overview />} />
                 </Routes>
               </Suspense>

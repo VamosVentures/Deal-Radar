@@ -1642,6 +1642,29 @@ export const MIGRATIONS: Migration[] = [
     sql: '',
     run: repairFooterTextInCities,
   },
+  {
+    version: 32,
+    name: 'stale-snapshots',
+    sql: `
+      -- Weekly record of stale deals (Andrew, 2026-12-18): every Saturday at
+      -- 9:00 PM Pacific, how many companies in the Awaiting Review queue have
+      -- gone 14+ days without a human review — the Overview's Stale
+      -- Companies rule — per vertical. One row per week; the id is that
+      -- Saturday's date in Pacific time, so a week can never be recorded twice.
+      -- The companies are copied in (id, name, vertical, last touch) rather
+      -- than referenced, so a week's list survives a company being removed.
+      CREATE TABLE stale_snapshots (
+        id TEXT PRIMARY KEY,                 -- 'YYYY-MM-DD', the Saturday (Pacific)
+        scheduled_for TEXT NOT NULL,         -- that Saturday 9:00 PM Pacific, as UTC ISO
+        taken_at TEXT NOT NULL,              -- when it was actually recorded
+        total INTEGER NOT NULL,
+        by_vertical_json TEXT NOT NULL,      -- { verticalId: count } for the 5 core verticals
+        unassigned INTEGER NOT NULL,
+        awaiting_review_total INTEGER NOT NULL,
+        companies_json TEXT NOT NULL         -- [{ id, name, vertical, lastTouchAt }]
+      );
+    `,
+  },
 ];
 
 /** The highest migration version this build of the app knows about — used by /health/ready. */

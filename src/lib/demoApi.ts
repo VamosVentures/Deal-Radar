@@ -179,7 +179,9 @@ function computeKpis(): ExecutiveKpis {
   return {
     companies: entity(all),
     founders: entity(all), // demo build has no separate founder-candidate KPI set; mirrors company breakdown honestly
+    hubspot: null, // the demo build never talks to HubSpot
     lastUpdated: DEMO_NOW.toISOString(),
+    checkedAt: DEMO_NOW.toISOString(),
     partial: false,
     errors: [],
   };
@@ -220,6 +222,15 @@ export const demoApi: Api = {
   overview: {
     kpis: () => Promise.resolve(computeKpis()),
     cumulativePeriod: (_entity, period) => Promise.resolve(cumulativeForPeriod(period)),
+    // The demo build has no scheduler, so no week is ever recorded.
+    staleSnapshots: () => Promise.resolve({
+      snapshots: [],
+      current: { ...breakdown([]), awaitingReviewTotal: 0 },
+      nextSnapshotAt: DEMO_NOW.toISOString(),
+      firstSnapshotWeek: '2027-01-09',
+      schedulerActive: false,
+    }),
+    staleSnapshot: () => disabled(),
   },
 
   auth: {

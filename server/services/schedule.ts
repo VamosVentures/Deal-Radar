@@ -1,5 +1,7 @@
 import { maybeRunScheduledDigest } from './reviewDigest';
 import { maybeRunWeeklyStatusCheck } from './companyStatusCheck';
+import { maybeTakeWeeklyStaleSnapshot } from './staleSnapshots';
+import { computeExecutiveKpis } from './executiveKpis';
 import { z } from 'zod';
 import { schedulerEnabled } from '../env';
 import { store } from '../lib/store';
@@ -314,6 +316,15 @@ export async function tickScheduler(now = Date.now()): Promise<number> {
   running = true;
   let ran = 0;
   try {
+    // The weekly stale-deal snapshot (Saturday 9:00 PM Pacific). First in
+    // the tick, so it records the queue as it stood at 9:00 — before any
+    // sourcing job due in the same tick adds companies. Independent of the
+    // sourcing schedules: pausing those does not pause this.
+    try {
+      maybeTakeWeeklyStaleSnapshot(now);
+    } catch (e) {
+      audit({ provider: 'system', mode: 'local', action: 'stale-snapshot', subject: 'scheduled', outcome: 'error', detail: (e as Error).message.slice(0, 300) });
+    }
     for (const job of listJobs()) {
       if (!job.enabled || !job.query) continue;
       if (!isJobDue(job, now)) continue;
@@ -343,6 +354,11 @@ export async function tickScheduler(now = Date.now()): Promise<number> {
     void maybeRunWeeklyStatusCheck(new Date(now)).catch((e) => {
       audit({ provider: 'system', mode: 'local', action: 'company-status-check', subject: 'scheduled', outcome: 'error', detail: (e as Error).message.slice(0, 300) });
     });
+    // Recompute the Overview KPIs so "KPIs last updated" catches changes
+    // that come with time alone (a company turning 14 days stale, the week
+    // rolling over) within 15 minutes, not only at the next page load.
+    // computeExecutiveKpis records errors itself and never throws.
+    computeExecutiveKpis(now);
   } finally {
     running = false;
   }

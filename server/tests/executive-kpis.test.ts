@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { store } from '../lib/store';
 import { getDb } from '../db/client';
 import { saveCompany, applyFieldUpdate, markRefreshed } from '../db/repos/companies';
-import { saveRun, saveScore, recordReviewDecision } from '../db/repos/operations';
+import { saveRun, saveScore, recordReviewDecision, recordHubspotSync } from '../db/repos/operations';
+import { recordStageDecision } from '../db/repos/stageDecisions';
 import { upsertFounderCandidate } from '../db/repos/enrichment';
-import { computeCompanyKpis, computeExecutiveKpis, computeFounderKpis } from '../services/executiveKpis';
+import { computeCompanyKpis, computeExecutiveKpis, computeFounderKpis, computeHubspotKpis } from '../services/executiveKpis';
 import { HOT_THRESHOLD } from '../../shared/scoringThresholds';
 import { discoveryQuerySchema, type DiscoveryRun } from '../../shared/discovery';
 import type { ImportedCompany } from '../services/imports';
@@ -304,6 +305,41 @@ describe('Executive Overview KPIs — combined payload', () => {
     expect(kpis.lastUpdated).toBe(new Date(NOW).toISOString());
   });
 
+  it('"last updated" is when the numbers last changed, not when they were last computed', () => {
+    saveCompany(fixtureCompany({ id: 'co-a' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    const first = computeExecutiveKpis(NOW);
+    expect(first.lastUpdated).toBe(new Date(NOW).toISOString());
+
+    // Same numbers an hour later: the label stays put, only checkedAt moves.
+    const later = computeExecutiveKpis(NOW + 3_600_000);
+    expect(later.lastUpdated).toBe(new Date(NOW).toISOString());
+    expect(later.checkedAt).toBe(new Date(NOW + 3_600_000).toISOString());
+
+    // A new company two hours in changes Cumulative: the label moves.
+    saveCompany(fixtureCompany({ id: 'co-b', name: 'Second Co' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    const changed = computeExecutiveKpis(NOW + 7_200_000);
+    expect(changed.lastUpdated).toBe(new Date(NOW + 7_200_000).toISOString());
+    expect(computeExecutiveKpis(NOW + 9_000_000).lastUpdated).toBe(new Date(NOW + 7_200_000).toISOString());
+  });
+
+  it('a change that comes from time alone (a company turning stale) also moves "last updated"', () => {
+    saveCompany(fixtureCompany({ id: 'co-aging' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    getDb().prepare("UPDATE companies SET discovered_at = NULL, created_at = ? WHERE id = 'co-aging'")
+      .run(new Date(NOW - 13 * DAY).toISOString());
+    // First computation: seeded from the company's creation (see the next test).
+    expect(computeExecutiveKpis(NOW).lastUpdated).toBe(new Date(NOW - 13 * DAY).toISOString());
+    const twoDaysOn = NOW + 2 * DAY;
+    expect(computeExecutiveKpis(twoDaysOn).companies!.stale.total).toBe(1);
+    expect(computeExecutiveKpis(twoDaysOn + 1000).lastUpdated).toBe(new Date(twoDaysOn).toISOString());
+  });
+
+  it('the first time, "last updated" starts from the latest real activity rather than the first page load', () => {
+    saveCompany(fixtureCompany({ id: 'co-seed' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    const created = new Date(NOW - 3 * DAY).toISOString();
+    getDb().prepare("UPDATE companies SET created_at = ? WHERE id = 'co-seed'").run(created);
+    expect(computeExecutiveKpis(NOW).lastUpdated).toBe(created);
+  });
+
   it('HOT_THRESHOLD constant matches the documented Hot boundary of 8', () => {
     expect(HOT_THRESHOLD).toBe(8);
   });
@@ -517,5 +553,68 @@ describe('Run labeling and partial-run disclosure', () => {
       const sum = Object.values(breakdown.byVertical).reduce((a, b) => a + b, 0) + breakdown.unassigned;
       expect(sum).toBe(breakdown.total);
     }
+  });
+});
+
+describe('HubSpot KPIs — sent to Live Deals vs Passed/Revisit pipeline', () => {
+  const sync = (companyId: string, radarStage: string | null, outcome: 'ok' | 'error' = 'ok', vertical = 'Health & Wellness') =>
+    recordHubspotSync({
+      companyId, action: outcome === 'ok' ? 'created' : 'sync-failed', outcome, detail: 'fixture',
+      hubspotCompanyId: outcome === 'ok' ? `hs-${companyId}` : null,
+      payload: radarStage ? { radarStage, deal: { vertical } } : undefined,
+    });
+
+  it('splits successful syncs by pipeline, by vertical and by stage', () => {
+    saveCompany(fixtureCompany({ id: 'co-live', vertical: 'fintech' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    saveCompany(fixtureCompany({ id: 'co-live2', name: 'Live Two' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    saveCompany(fixtureCompany({ id: 'co-pass', name: 'Pass Co' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    sync('co-live', 'To Be Reviewed');
+    sync('co-live2', 'Intro Meeting');
+    sync('co-pass', 'Not A Fit');
+    const k = computeHubspotKpis();
+    expect(k.livePipeline.total).toBe(2);
+    expect(k.livePipeline.byVertical.fintech).toBe(1);
+    expect(k.livePipeline.byVertical.health).toBe(1);
+    expect(k.livePipeline.byStage['To Be Reviewed']).toBe(1);
+    expect(k.livePipeline.byStage['Intro Meeting']).toBe(1);
+    expect(k.livePipeline.byStage['Portfolio Company']).toBe(0);
+    expect(k.passedPipeline.total).toBe(1);
+    expect(k.passedPipeline.byStage['Not A Fit']).toBe(1);
+    expect(Object.keys(k.passedPipeline.byStage)).toEqual(['Not A Fit', 'Revisit in 6 months', 'Revisit in 1 year', 'Revisit in + 1 year']);
+  });
+
+  it('ignores failed syncs and counts a company once, at its latest successful stage', () => {
+    saveCompany(fixtureCompany({ id: 'co-x' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    saveCompany(fixtureCompany({ id: 'co-fail', name: 'Fail Co' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    sync('co-fail', 'To Be Reviewed', 'error');
+    sync('co-x', 'Not A Fit');
+    sync('co-x', 'Intro Meeting');
+    sync('co-x', 'Intro Meeting', 'error');
+    const k = computeHubspotKpis();
+    expect(k.livePipeline.total).toBe(1);
+    expect(k.passedPipeline.total).toBe(0);
+  });
+
+  it('still counts a company removed from the Radar after it was sent, under the payload vertical', () => {
+    sync('co-gone', 'Revisit in 6 months', 'ok', 'Fintech');
+    const k = computeHubspotKpis();
+    expect(k.passedPipeline.total).toBe(1);
+    expect(k.passedPipeline.byVertical.fintech).toBe(1);
+  });
+
+  it('falls back to the recorded stage decision when a sync stored no stage', () => {
+    saveCompany(fixtureCompany({ id: 'co-old' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    sync('co-old', null);
+    recordStageDecision({ companyId: 'co-old', hubspotStage: 'Company Dilligence', passReasons: [], passNotes: null, decidedBy: null });
+    expect(computeHubspotKpis().livePipeline.byStage['Company Dilligence']).toBe(1);
+  });
+
+  it('is part of the combined payload and of "last updated"', () => {
+    saveCompany(fixtureCompany({ id: 'co-y' }), { origin: 'extracted', source: 'discovery:yc', discoverySource: 'yc' });
+    computeExecutiveKpis(NOW);
+    sync('co-y', 'To Be Reviewed');
+    const k = computeExecutiveKpis(NOW + 60_000);
+    expect(k.hubspot?.livePipeline.total).toBe(1);
+    expect(k.lastUpdated).toBe(new Date(NOW + 60_000).toISOString());
   });
 });

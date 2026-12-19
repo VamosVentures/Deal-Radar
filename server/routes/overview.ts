@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { computeCumulativePeriod, computeExecutiveKpis } from '../services/executiveKpis';
 import { CUMULATIVE_PERIODS } from '../../shared/executiveKpis';
+import { getStaleSnapshot, staleSnapshotsView } from '../services/staleSnapshots';
 
 /**
  * Executive Overview KPIs — Companies and Stealth Founders, each broken
@@ -37,4 +38,27 @@ overviewRouter.get('/overview/kpis/cumulative', (req, res) => {
   }
   const result = computeCumulativePeriod(parsed.data.entity, parsed.data.period);
   res.json(result);
+});
+
+/**
+ * Weekly stale-deal snapshots (the Stale Deals page): every recorded week,
+ * newest first, plus today's live numbers and the next snapshot time.
+ */
+overviewRouter.get('/stale-snapshots', (_req, res) => {
+  res.json(staleSnapshotsView());
+});
+
+/** One week's snapshot, with the companies that were stale that night. */
+overviewRouter.get('/stale-snapshots/:id', (req, res) => {
+  const id = String(req.params.id);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(id)) {
+    res.status(400).json({ error: 'validation_failed', message: 'Snapshot ids are dates (YYYY-MM-DD).' });
+    return;
+  }
+  const snapshot = getStaleSnapshot(id);
+  if (!snapshot) {
+    res.status(404).json({ error: 'not_found', message: `No stale snapshot was recorded for the week of ${id}.` });
+    return;
+  }
+  res.json(snapshot);
 });

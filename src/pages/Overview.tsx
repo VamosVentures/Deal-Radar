@@ -8,7 +8,7 @@ import { KpiBreakdownModal } from '../components/KpiBreakdownModal';
 import { Ranking } from '../components/Ranking';
 import { api } from '../lib/api';
 import { HOT_THRESHOLD } from '../../shared/scoringThresholds';
-import { CUMULATIVE_PERIODS, type CumulativePeriod, type CumulativePeriodResult, type EntityKpis, type ExecutiveKpis, type VerticalBreakdown } from '../../shared/executiveKpis';
+import { CUMULATIVE_PERIODS, type CumulativePeriod, type CumulativePeriodResult, type EntityKpis, type ExecutiveKpis, type HubSpotPipelineBreakdown, type VerticalBreakdown } from '../../shared/executiveKpis';
 
 type KpiEntityKind = 'companies' | 'founders';
 /**
@@ -19,8 +19,20 @@ type KpiEntityKind = 'companies' | 'founders';
  * and returned by the API for other consumers; it is deliberately not
  * one of the five cards rendered here anymore.
  */
-type KpiMetricKind = 'discoveredThisWeek' | 'hot' | 'stale' | 'awaitingReview' | 'cumulative';
-const METRIC_ORDER: KpiMetricKind[] = ['discoveredThisWeek', 'hot', 'stale', 'awaitingReview', 'cumulative'];
+type EntityMetricKind = 'discoveredThisWeek' | 'hot' | 'stale' | 'awaitingReview' | 'cumulative';
+/** The HubSpot row (Andrew, 2026-12-18): companies only, read from kpis.hubspot. */
+type HubSpotMetricKind = 'hubspotLive' | 'hubspotPassed';
+type KpiMetricKind = EntityMetricKind | HubSpotMetricKind;
+const isHubSpotMetric = (m: KpiMetricKind): m is HubSpotMetricKind => m === 'hubspotLive' || m === 'hubspotPassed';
+
+/**
+ * Card groups (Andrew, 2026-12-18). Weekly KPIs move with each week's
+ * sourcing and review; Cumulative KPIs only grow; the HubSpot row sits
+ * below both. Cumulative Companies stays at the far right.
+ */
+const WEEKLY_METRICS: EntityMetricKind[] = ['discoveredThisWeek', 'stale', 'awaitingReview'];
+const CUMULATIVE_METRICS: EntityMetricKind[] = ['hot', 'cumulative'];
+const HUBSPOT_METRICS: HubSpotMetricKind[] = ['hubspotLive', 'hubspotPassed'];
 
 const METRIC_LABEL: Record<KpiMetricKind, (entity: KpiEntityKind) => string> = {
   discoveredThisWeek: () => 'Discovered This Week',
@@ -28,9 +40,12 @@ const METRIC_LABEL: Record<KpiMetricKind, (entity: KpiEntityKind) => string> = {
   stale: (e) => (e === 'companies' ? 'Stale Companies' : 'Stale Founders'),
   awaitingReview: () => 'Awaiting Review',
   cumulative: (e) => (e === 'companies' ? 'Cumulative Companies' : 'Cumulative Founders'),
+  hubspotLive: () => 'Sent to Live Deals',
+  hubspotPassed: () => 'Sent to Passed/Revisit',
 };
 const METRIC_TONE: Record<KpiMetricKind, 'ink' | 'verde' | 'marigold' | 'alerta'> = {
   discoveredThisWeek: 'ink', hot: 'verde', stale: 'alerta', awaitingReview: 'marigold', cumulative: 'ink',
+  hubspotLive: 'verde', hubspotPassed: 'ink',
 };
 const ENTITY_LABEL: Record<KpiEntityKind, string> = { companies: 'Companies', founders: 'Stealth Founders' };
 
@@ -56,6 +71,10 @@ function metricDetail(entity: KpiEntityKind, metric: KpiMetricKind): string {
       return entity === 'companies'
         ? 'Companies in the queue to be moved into HubSpot: not yet in HubSpot, not passed, and not acquired, inactive or disqualified. Stale Companies is the part of this queue nobody has reviewed in 14 or more days.'
         : 'Founder candidates with no confirm/reject decision yet — the same predicate the Stealth Radar review action already uses.';
+    case 'hubspotLive':
+      return 'Companies Deal Radar added to HubSpot with a deal in the Live Deals Pipeline (To Be Reviewed through Portfolio Company), all time. Counted once per company, at the stage chosen on its most recent sync. Companies removed from the Radar because they were already in HubSpot are not counted: nothing was sent.';
+    case 'hubspotPassed':
+      return 'Companies Deal Radar added to HubSpot with a deal in the Passed/Revisit Deals Pipeline (Not A Fit or a Revisit stage), all time. Counted once per company, at the stage chosen on its most recent sync.';
     case 'cumulative':
       return `Retained ${noun} on record, across every status — including Passed, Monitor, and (for founders) rejected candidates. Excludes confirmed duplicates. Does not include any record that was later permanently deleted. Use the period selector below to filter by effective discovery date.`;
   }
@@ -128,7 +147,10 @@ export function Overview() {
   }));
 
   const kpiFor = (entity: KpiEntityKind): EntityKpis | null => (entity === 'companies' ? kpis?.companies ?? null : kpis?.founders ?? null);
+  const hubspotFor = (metric: HubSpotMetricKind): HubSpotPipelineBreakdown | null =>
+    (metric === 'hubspotLive' ? kpis?.hubspot?.livePipeline : kpis?.hubspot?.passedPipeline) ?? null;
   const breakdownFor = (entity: KpiEntityKind, metric: KpiMetricKind): VerticalBreakdown | null => {
+    if (isHubSpotMetric(metric)) return hubspotFor(metric);
     const k = kpiFor(entity);
     if (metric === 'cumulative' && openModal?.entity === entity) {
       if (cumulativeOverride) return cumulativeOverride;
@@ -146,6 +168,7 @@ export function Overview() {
     return metric === 'discoveredThisWeek' ? k.discoveredThisWeek : k[metric];
   };
   const cardValue = (entity: KpiEntityKind, metric: KpiMetricKind): number | undefined => {
+    if (isHubSpotMetric(metric)) return hubspotFor(metric)?.total;
     const k = kpiFor(entity);
     if (!k) return undefined;
     return metric === 'discoveredThisWeek' ? k.discoveredThisWeek.total : k[metric].total;
@@ -248,21 +271,42 @@ export function Overview() {
         </div>
       )}
 
-      <KpiSection title="Companies">
-        {METRIC_ORDER.map((metric) => renderCard('companies', metric))}
-      </KpiSection>
+      {/*
+        Five columns on a wide screen so every card is the same width:
+        Weekly (3) + Cumulative (2) on the first row, HubSpot (2) below.
+      */}
+      <div className="lg:grid lg:grid-cols-5 lg:gap-x-4">
+        <div className="lg:col-span-3">
+          <KpiSection title="Weekly KPIs">
+            {WEEKLY_METRICS.map((metric) => renderCard('companies', metric))}
+          </KpiSection>
+        </div>
+        <div className="lg:col-span-2">
+          <KpiSection title="Cumulative KPIs">
+            {CUMULATIVE_METRICS.map((metric) => renderCard('companies', metric))}
+          </KpiSection>
+        </div>
+        <div className="lg:col-span-2">
+          <KpiSection title="HubSpot KPIs">
+            {HUBSPOT_METRICS.map((metric) => renderCard('companies', metric))}
+          </KpiSection>
+        </div>
+      </div>
 
       {/*
         The Stealth Founders KPI cards are hidden from the Overview (Andrew,
         2026-12-09). The Stealth Radar page and the founders KPI data are
         unchanged; to bring the row back, restore:
           <KpiSection title="Stealth Founders">
-            {METRIC_ORDER.map((metric) => renderCard('founders', metric))}
+            {[...WEEKLY_METRICS, ...CUMULATIVE_METRICS].map((metric) => renderCard('founders', metric))}
           </KpiSection>
       */}
 
       {kpis?.lastUpdated && (
-        <div className="-mt-3 mb-5 font-mono text-[10px] uppercase tracking-wider text-slate-mid">
+        <div
+          className="-mt-3 mb-5 font-mono text-[10px] uppercase tracking-wider text-slate-mid"
+          title={`The last time any number above changed. Checked ${new Date(kpis.checkedAt).toLocaleString()}.`}
+        >
           KPIs last updated {new Date(kpis.lastUpdated).toLocaleString()}
         </div>
       )}
@@ -276,6 +320,8 @@ export function Overview() {
           partialRunNote={partialRunFor(openModal.entity, openModal.metric)}
           lastUpdated={kpis?.lastUpdated ?? null}
           detail={metricDetail(openModal.entity, openModal.metric)}
+          stageBreakdown={isHubSpotMetric(openModal.metric) ? hubspotFor(openModal.metric)?.byStage ?? null : null}
+          moreLink={openModal.metric === 'stale' && openModal.entity === 'companies' ? { to: '/stale', label: 'See stale deals by week →' } : null}
           periodLabel={periodLabelFor(openModal.entity, openModal.metric)}
           periodSelector={openModal.metric === 'cumulative' ? (
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Time period">

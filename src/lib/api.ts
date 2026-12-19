@@ -142,6 +142,7 @@ import type {
   CompanyEnrichment, FieldCorrection, RadarEntry, RadarFilter,
 } from '../../shared/enrichment';
 import type { CumulativePeriod, CumulativePeriodResult, ExecutiveKpis } from '../../shared/executiveKpis';
+import type { StaleSnapshot, StaleSnapshotsView } from '../../shared/staleSnapshots';
 
 export type UiStatus =
   | 'Connected' | 'Not connected' | 'Disconnected' | 'Configuration required' | 'Expired' | 'Error'
@@ -267,6 +268,8 @@ const liveApi = {
     kpis: () => call<ExecutiveKpis>('/api/overview/kpis'),
     cumulativePeriod: (entity: 'companies' | 'founders', period: CumulativePeriod) =>
       call<CumulativePeriodResult>(`/api/overview/kpis/cumulative?entity=${entity}&period=${period}`),
+    staleSnapshots: () => call<StaleSnapshotsView>('/api/stale-snapshots'),
+    staleSnapshot: (id: string) => call<StaleSnapshot>(`/api/stale-snapshots/${encodeURIComponent(id)}`),
   },
 
   auth: {
